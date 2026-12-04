@@ -16,14 +16,14 @@ import { WaypointsList } from '@/components/WaypointsList';
 import {
   APP_CONFIG,
   BIKE_TYPE_OPTIONS,
-  HILL_PREFERENCE_OPTIONS,
+  HILL_MODE_OPTIONS,
   ROAD_PREFERENCE_OPTIONS,
   SPOT_CATEGORY_OPTIONS,
   UI_TEXT,
 } from '@/config/constants';
 import type {
   BikeType,
-  HillPreference,
+  HillMode,
   Location,
   RoadPreference,
   RouteViewModel,
@@ -51,8 +51,8 @@ interface ControlPanelProps {
   setTargetCyclewayRatio: (ratio: number) => void;
   bikeType: BikeType;
   setBikeType: (type: BikeType) => void;
-  hillPreference: HillPreference;
-  setHillPreference: (pref: HillPreference) => void;
+  hillMode: HillMode;
+  setHillMode: (mode: HillMode) => void;
   roadPreference: RoadPreference;
   setRoadPreference: (pref: RoadPreference) => void;
   isLoop: boolean;
@@ -90,8 +90,8 @@ export const ControlPanel = ({
   setTargetCyclewayRatio,
   bikeType,
   setBikeType,
-  hillPreference,
-  setHillPreference,
+  hillMode,
+  setHillMode,
   roadPreference,
   setRoadPreference,
   isLoop,
@@ -315,13 +315,11 @@ export const ControlPanel = ({
               </label>
               <select
                 id="hill-preference"
-                value={hillPreference}
-                onChange={(e) =>
-                  setHillPreference(e.target.value as HillPreference)
-                }
+                value={hillMode}
+                onChange={(e) => setHillMode(e.target.value as HillMode)}
                 className="w-full p-2 border border-gray-300 rounded text-sm text-gray-900 bg-white"
               >
-                {HILL_PREFERENCE_OPTIONS.map((opt) => (
+                {HILL_MODE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -329,6 +327,29 @@ export const ControlPanel = ({
               </select>
             </div>
           </div>
+
+          {hillMode === 'custom' && (
+            <div>
+              <label
+                htmlFor="target-elevation"
+                className="block text-xs font-medium text-gray-700 mb-1"
+              >
+                {UI_TEXT.LABELS.TARGET_ELEVATION}
+              </label>
+              <input
+                id="target-elevation"
+                type="number"
+                min={APP_CONFIG.ROUTES.MIN_ELEVATION_M}
+                max={APP_CONFIG.ROUTES.MAX_ELEVATION_M}
+                step={50}
+                value={targetElevation}
+                onChange={(e) =>
+                  setTargetElevation(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full p-2 border border-blue-300 rounded text-sm text-gray-900 bg-white"
+              />
+            </div>
+          )}
 
           <div>
             <label
@@ -384,47 +405,24 @@ export const ControlPanel = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="target-distance"
-                className="block text-xs font-medium text-gray-700 mb-1"
-              >
-                {UI_TEXT.LABELS.TARGET_DISTANCE}
-              </label>
-              <input
-                id="target-distance"
-                type="number"
-                min={0}
-                max={APP_CONFIG.ROUTES.MAX_DISTANCE_KM}
-                value={targetDistance}
-                onChange={(e) =>
-                  setTargetDistance(Math.max(0, Number(e.target.value) || 0))
-                }
-                className="w-full p-2 border border-gray-300 rounded text-sm text-gray-900 bg-white"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="target-elevation"
-                className="block text-xs font-medium text-gray-700 mb-1"
-              >
-                {UI_TEXT.LABELS.TARGET_ELEVATION}
-              </label>
-              <input
-                id="target-elevation"
-                type="number"
-                min={APP_CONFIG.ROUTES.MIN_ELEVATION_M}
-                max={APP_CONFIG.ROUTES.MAX_ELEVATION_M}
-                step={50}
-                value={targetElevation}
-                onChange={(e) =>
-                  setTargetElevation(Math.max(0, Number(e.target.value) || 0))
-                }
-                className="w-full p-2 border border-gray-300 rounded text-sm text-gray-900 bg-white"
-              />
-            </div>
+          <div>
+            <label
+              htmlFor="target-distance"
+              className="block text-xs font-medium text-gray-700 mb-1"
+            >
+              {UI_TEXT.LABELS.TARGET_DISTANCE}
+            </label>
+            <input
+              id="target-distance"
+              type="number"
+              min={0}
+              max={APP_CONFIG.ROUTES.MAX_DISTANCE_KM}
+              value={targetDistance}
+              onChange={(e) =>
+                setTargetDistance(Math.max(0, Number(e.target.value) || 0))
+              }
+              className="w-full p-2 border border-gray-300 rounded text-sm text-gray-900 bg-white"
+            />
           </div>
 
           <div>

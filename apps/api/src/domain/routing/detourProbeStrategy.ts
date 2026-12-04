@@ -15,14 +15,23 @@ export class DetourProbeStrategy {
     targetDistanceKm: number,
     isLoopRequested: boolean,
   ): ProbeCandidate[] {
-    const isLoop = isLoopRequested || start.distanceTo(end).meters < 200;
+    const straightKm = start.distanceTo(end).kilometers;
+    const isLoop = isLoopRequested || straightKm < 0.2;
     const effectiveTargetKm =
-      targetDistanceKm > 0
-        ? targetDistanceKm
-        : Math.max(15, start.distanceTo(end).kilometers * 1.4);
+      targetDistanceKm > 0 ? targetDistanceKm : Math.max(15, straightKm * 1.4);
 
-    if (isLoop) {
-      return this.generateLoopProbes(start, fixedWaypoints, effectiveTargetKm);
+    // When it's a loop OR target distance is much longer than start->end straight distance,
+    // probe all 360 degrees (12 bearings x 2 radii) so hills in ANY direction are discovered.
+    if (isLoop || effectiveTargetKm > Math.max(4, straightKm * 2.0)) {
+      const center = Coordinate.create(
+        (start.lat + end.lat) / 2,
+        (start.lon + end.lon) / 2,
+      );
+      return this.generateRadialArcProbes(
+        center,
+        fixedWaypoints,
+        effectiveTargetKm,
+      );
     }
 
     return this.generateOneWayProbes(
@@ -33,31 +42,30 @@ export class DetourProbeStrategy {
     );
   }
 
-  private generateLoopProbes(
-    start: Coordinate,
+  private generateRadialArcProbes(
+    center: Coordinate,
     fixedWaypoints: readonly Coordinate[],
     targetDistanceKm: number,
   ): ProbeCandidate[] {
-    // Approximate polygon perimeter on real roads (~1.35x straight-line perimeter)
-    const radiusFactors = [0.22, 0.3];
-    const bearingsCount = 8;
+    const radiusFactors = [0.22, 0.32];
+    const bearingsCount = 12;
     const probes: ProbeCandidate[] = [];
 
     for (const factor of radiusFactors) {
       const radiusKm = Math.max(1.5, targetDistanceKm * factor);
       for (let i = 0; i < bearingsCount; i++) {
         const angleRad = (i * 2 * Math.PI) / bearingsCount;
-        const spreadRad = Math.PI / 5; // 36 deg spread to prevent out-and-back
+        const spreadRad = Math.PI / 6; // 30 deg arc to form a smooth loop without out-and-back
 
-        const p1 = start.offsetByKm(
+        const p1 = center.offsetByKm(
           Math.cos(angleRad - spreadRad) * radiusKm,
           Math.sin(angleRad - spreadRad) * radiusKm,
         );
-        const p2 = start.offsetByKm(
+        const p2 = center.offsetByKm(
           Math.cos(angleRad + spreadRad) * radiusKm,
           Math.sin(angleRad + spreadRad) * radiusKm,
         );
-        const anchor = start.offsetByKm(
+        const anchor = center.offsetByKm(
           Math.cos(angleRad) * radiusKm,
           Math.sin(angleRad) * radiusKm,
         );

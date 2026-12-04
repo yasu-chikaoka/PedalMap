@@ -6,13 +6,17 @@ import { RoadQualityMetrics } from './routingEnginePort.js';
 export interface RouteEvaluationMetrics {
   readonly distanceMeters: number;
   readonly elevationGainMeters: number;
+  readonly maxGradePct?: number;
   readonly path: readonly Coordinate[];
   readonly roadQuality?: RoadQualityMetrics | null;
 }
 
 export class RouteCostCalculator {
   private static readonly WEIGHT_DISTANCE = 1.0;
-  private static readonly WEIGHT_ELEVATION = 1.4;
+  private static readonly WEIGHT_ELEVATION = 2.0;
+  private static readonly WEIGHT_FLAT_CLIMB_PENALTY = 1.6;
+  private static readonly WEIGHT_FLAT_STEEP_GRADE = 0.08;
+  private static readonly WEIGHT_HILLY_CLIMB_BONUS = 1.5;
   private static readonly WEIGHT_BACKTRACK = 0.6;
   private static readonly WEIGHT_CYCLEWAY_BONUS = 0.65;
   private static readonly WEIGHT_CYCLEWAY_SHORTFALL = 2.6;
@@ -43,6 +47,20 @@ export class RouteCostCalculator {
           metrics.elevationGainMeters - preferences.targetElevationGainM,
         ) / Math.max(preferences.targetElevationGainM, 100);
       cost += RouteCostCalculator.WEIGHT_ELEVATION * elevationErrorRatio;
+    } else if (preferences.hillPreference === 'flat') {
+      // Minimize cumulative climbing and avoid steep grades
+      const km = Math.max(5, metrics.distanceMeters / 1000);
+      const climbPer10Km = metrics.elevationGainMeters / (km / 10);
+      cost +=
+        RouteCostCalculator.WEIGHT_FLAT_CLIMB_PENALTY * (climbPer10Km / 100);
+      const steepExcess = Math.max(0, (metrics.maxGradePct ?? 0) - 4.0);
+      cost += RouteCostCalculator.WEIGHT_FLAT_STEEP_GRADE * steepExcess;
+    } else if (preferences.hillPreference === 'hilly') {
+      // Strongly reward routes with greater cumulative climbing
+      const km = Math.max(5, metrics.distanceMeters / 1000);
+      const climbPer10Km = metrics.elevationGainMeters / (km / 10);
+      const climbScore = Math.min(2.0, climbPer10Km / 120);
+      cost -= RouteCostCalculator.WEIGHT_HILLY_CLIMB_BONUS * climbScore;
     }
 
     const backtrackRatio = this.estimateBacktrackRatio(metrics.path);

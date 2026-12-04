@@ -7,6 +7,7 @@ import {
 } from '@/lib/api/routeApiClient';
 import type {
   BikeType,
+  HillMode,
   HillPreference,
   Location,
   RoadPreference,
@@ -23,7 +24,7 @@ export interface UseRouteProps {
   targetElevation: number;
   targetCyclewayRatio: number;
   bikeType: BikeType;
-  hillPreference: HillPreference;
+  hillMode: HillMode;
   roadPreference: RoadPreference;
   isLoop: boolean;
   spotCategories: SpotCategory[];
@@ -49,7 +50,7 @@ export const useRoute = ({
   targetElevation,
   targetCyclewayRatio,
   bikeType,
-  hillPreference,
+  hillMode,
   roadPreference,
   isLoop,
   spotCategories,
@@ -103,6 +104,14 @@ export const useRoute = ({
         : waypoints;
 
       try {
+        const isCustomElevation = hillMode === 'custom';
+        const effectiveHillPreference: HillPreference = isCustomElevation
+          ? 'balanced'
+          : hillMode;
+        const effectiveTargetElevation = isCustomElevation
+          ? targetElevation
+          : 0;
+
         // Stage 1: Instant route calculation (Valhalla)
         const generated = await apiClient.generateRoute(
           {
@@ -116,10 +125,10 @@ export const useRoute = ({
             })),
             preferences: {
               target_distance_km: targetDistance,
-              target_elevation_gain_m: targetElevation,
+              target_elevation_gain_m: effectiveTargetElevation,
               target_cycleway_ratio_pct: targetCyclewayRatio,
               bike_type: bikeType,
-              hill_preference: hillPreference,
+              hill_preference: effectiveHillPreference,
               road_preference: roadPreference,
               loop: isLoop,
             },
@@ -243,7 +252,7 @@ export const useRoute = ({
       targetElevation,
       targetCyclewayRatio,
       bikeType,
-      hillPreference,
+      hillMode,
       roadPreference,
       isLoop,
       spotCategories,

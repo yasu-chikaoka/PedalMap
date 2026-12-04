@@ -9,7 +9,7 @@ import { APP_CONFIG, UI_TEXT } from '@/config/constants';
 import { useRoute } from '@/hooks/useRoute';
 import type {
   BikeType,
-  HillPreference,
+  HillMode,
   Location,
   RoadPreference,
   SpotCategory,
@@ -43,8 +43,8 @@ export default function Home() {
   const [bikeType, setBikeType] = useState<BikeType>(
     APP_CONFIG.ROUTES.DEFAULT_BIKE_TYPE,
   );
-  const [hillPreference, setHillPreference] = useState<HillPreference>(
-    APP_CONFIG.ROUTES.DEFAULT_HILL_PREFERENCE,
+  const [hillMode, setHillMode] = useState<HillMode>(
+    APP_CONFIG.ROUTES.DEFAULT_HILL_MODE,
   );
   const [roadPreference, setRoadPreference] = useState<RoadPreference>(
     APP_CONFIG.ROUTES.DEFAULT_ROAD_PREFERENCE,
@@ -73,7 +73,7 @@ export default function Home() {
     targetElevation,
     targetCyclewayRatio,
     bikeType,
-    hillPreference,
+    hillMode,
     roadPreference,
     isLoop,
     spotCategories,
@@ -178,8 +178,8 @@ export default function Home() {
         setTargetCyclewayRatio={setTargetCyclewayRatio}
         bikeType={bikeType}
         setBikeType={setBikeType}
-        hillPreference={hillPreference}
-        setHillPreference={setHillPreference}
+        hillMode={hillMode}
+        setHillMode={setHillMode}
         roadPreference={roadPreference}
         setRoadPreference={setRoadPreference}
         isLoop={isLoop}

@@ -55,7 +55,12 @@ describe('Home Page', () => {
       'PedalMap',
     );
     expect(screen.getByLabelText(/バイク種別/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/坂道レベル/i)).toBeInTheDocument();
+    const hillSelect = screen.getByLabelText(/坂道レベル/i);
+    expect(hillSelect).toBeInTheDocument();
+    // Custom elevation input is hidden until 'custom' is selected
+    expect(screen.queryByLabelText(/総獲得標高/i)).not.toBeInTheDocument();
+    fireEvent.change(hillSelect, { target: { value: 'custom' } });
+    expect(screen.getByLabelText(/総獲得標高/i)).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /ルートを生成/i }),
     ).toBeInTheDocument();

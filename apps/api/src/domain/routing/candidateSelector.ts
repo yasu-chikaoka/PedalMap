@@ -33,15 +33,20 @@ export class ElevationGuidedCandidateSelector {
         const deltaFromStart = elev - startElevationM;
         let score = 0;
 
-        if (wantMoreClimb) {
-          // Prefer directions with higher elevation than start
+        if (preferences.hasElevationTarget) {
+          // Estimate cumulative gain (~2.2x peak elevation delta across rolling hills)
+          const estimatedGainM = Math.max(0, deltaFromStart) * 2.2 + 25;
+          const diff = Math.abs(
+            estimatedGainM - preferences.targetElevationGainM,
+          );
+          // Prefer probes whose estimated elevation gain matches target; break ties toward climbing when target is high
+          score = -diff + (wantMoreClimb ? deltaFromStart * 0.15 : 0);
+        } else if (wantMoreClimb) {
           score = deltaFromStart;
         } else if (wantFlatter) {
-          // Prefer directions closest to start elevation (minimal climbing)
           score = -Math.abs(deltaFromStart);
         } else {
-          // Balanced: mild preference for moderate elevation variety
-          score = -Math.abs(deltaFromStart - 80);
+          score = -Math.abs(deltaFromStart - 60);
         }
 
         return { probe, score };

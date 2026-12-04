@@ -14,6 +14,7 @@ import type {
 
 export type BikeType = BikeTypeDto;
 export type HillPreference = HillPreferenceDto;
+export type HillMode = HillPreference | 'custom';
 export type RoadPreference = RoadPreferenceDto;
 export type SpotCategory = SpotCategoryDto;
 export type ElevationSource = ElevationSourceDto;

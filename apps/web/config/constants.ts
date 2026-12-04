@@ -1,9 +1,4 @@
-import type {
-  BikeType,
-  HillPreference,
-  RoadPreference,
-  SpotCategory,
-} from '@/types';
+import type { BikeType, HillMode, RoadPreference, SpotCategory } from '@/types';
 
 function normalizeApiBaseUrl(rawUrl: string): string {
   return rawUrl
@@ -54,7 +49,7 @@ export const APP_CONFIG = {
     DEFAULT_ELEVATION_M: 200,
     DEFAULT_CYCLEWAY_RATIO_PCT: 0,
     DEFAULT_BIKE_TYPE: 'road' as BikeType,
-    DEFAULT_HILL_PREFERENCE: 'balanced' as HillPreference,
+    DEFAULT_HILL_MODE: 'balanced' as HillMode,
     DEFAULT_ROAD_PREFERENCE: 'cycleway' as RoadPreference,
     DEFAULT_SPOT_CATEGORIES: [
       'cafe',
@@ -75,13 +70,14 @@ export const BIKE_TYPE_OPTIONS: Array<{ value: BikeType; label: string }> = [
   { value: 'mountain', label: 'MTB' },
 ];
 
-export const HILL_PREFERENCE_OPTIONS: Array<{
-  value: HillPreference;
+export const HILL_MODE_OPTIONS: Array<{
+  value: HillMode;
   label: string;
 }> = [
   { value: 'flat', label: '平坦重視' },
   { value: 'balanced', label: '標準' },
   { value: 'hilly', label: 'ヒルクライム' },
+  { value: 'custom', label: '数値指定（総獲得標高）' },
 ];
 
 export const ROAD_PREFERENCE_OPTIONS: Array<{
@@ -123,7 +119,7 @@ export const UI_TEXT = {
     ROAD_PREFERENCE: '道路優先',
     SPOT_CATEGORIES: '提案スポット',
     TARGET_DISTANCE: '希望走行距離 (km)',
-    TARGET_ELEVATION: '希望獲得標高 (m)',
+    TARGET_ELEVATION: '総獲得標高 (m)',
     TARGET_CYCLEWAY_RATIO: '希望 自転車快適道率 (%)',
     TOTAL_DISTANCE: 'Total Distance',
     EST_TIME: 'Est. Time',

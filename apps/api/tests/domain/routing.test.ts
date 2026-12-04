@@ -38,11 +38,13 @@ describe('Routing Domain Layer', () => {
     expect(decoded[2]!.lat).toBeCloseTo(nagoyaCastle.lat, 4);
   });
 
-  it('generates distinct probes for one-way and loop routes', () => {
+  it('generates distinct probes for one-way and radial/loop routes', () => {
     const strategy = new DetourProbeStrategy();
+    // Long one-way (Nagoya -> Inuyama ~25km, target 30km) uses one_way_single
+    const inuyama = Coordinate.create(35.3883, 136.9392);
     const oneWayProbes = strategy.generateProbes(
       nagoyaStation,
-      nagoyaCastle,
+      inuyama,
       [],
       30,
       false,
@@ -50,6 +52,7 @@ describe('Routing Domain Layer', () => {
     expect(oneWayProbes.length).toBeGreaterThanOrEqual(12);
     expect(oneWayProbes[0]!.kind).toBe('one_way_single');
 
+    // Loop or short start->end with long target uses 360-deg 24 radial arc probes
     const loopProbes = strategy.generateProbes(
       nagoyaStation,
       nagoyaStation,
@@ -57,7 +60,7 @@ describe('Routing Domain Layer', () => {
       40,
       true,
     );
-    expect(loopProbes.length).toBe(16);
+    expect(loopProbes.length).toBe(24);
     expect(loopProbes[0]!.kind).toBe('loop');
     expect(loopProbes[0]!.waypoints.length).toBe(2);
   });
@@ -324,5 +327,46 @@ describe('Routing Domain Layer', () => {
     expect(safe.riskPenalty).toBeLessThan(hazardous.riskPenalty);
     expect(safe.requiresSaferAlternative).toBe(false);
     expect(hazardous.requiresSaferAlternative).toBe(true);
+  });
+
+  it('RouteCostCalculator differentiates flat vs hilly preference when no explicit elevation target is set', () => {
+    const calc = new RouteCostCalculator();
+    const cleanPath = Array.from({ length: 20 }, (_, i) =>
+      nagoyaStation.offsetByKm(i * 0.5, 0),
+    );
+    const flatPrefs = RoutePreferences.create({
+      targetDistanceKm: 30,
+      targetElevationGainM: 0,
+      bikeType: 'road',
+      hillPreference: 'flat',
+      isLoop: false,
+    });
+    const hillyPrefs = RoutePreferences.create({
+      targetDistanceKm: 30,
+      targetElevationGainM: 0,
+      bikeType: 'road',
+      hillPreference: 'hilly',
+      isLoop: false,
+    });
+
+    const flatRoute = {
+      distanceMeters: 30_000,
+      elevationGainMeters: 40,
+      maxGradePct: 2.0,
+      path: cleanPath,
+    };
+    const hillyRoute = {
+      distanceMeters: 30_000,
+      elevationGainMeters: 450,
+      maxGradePct: 9.0,
+      path: cleanPath,
+    };
+
+    expect(calc.calculate(flatRoute, flatPrefs)).toBeLessThan(
+      calc.calculate(hillyRoute, flatPrefs),
+    );
+    expect(calc.calculate(hillyRoute, hillyPrefs)).toBeLessThan(
+      calc.calculate(flatRoute, hillyPrefs),
+    );
   });
 });

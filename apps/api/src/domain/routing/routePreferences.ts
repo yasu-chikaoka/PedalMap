@@ -82,6 +82,8 @@ export class RoutePreferences {
       this.hasDistanceTarget ||
       this.hasElevationTarget ||
       this.hasCyclewayRatioTarget ||
+      this.hillPreference === 'flat' ||
+      this.hillPreference === 'hilly' ||
       this.isLoop
     );
   }
@@ -111,6 +113,16 @@ export class RoutePreferences {
       );
       const tolerance = Math.max(50, this.targetElevationGainM * 0.15);
       if (elevationDiff > tolerance) {
+        return false;
+      }
+    } else if (this.hillPreference === 'flat') {
+      const km = Math.max(1, actualDistanceMeters / 1000);
+      if (actualElevationGainM > Math.max(40, km * 3.5)) {
+        return false;
+      }
+    } else if (this.hillPreference === 'hilly') {
+      const km = Math.max(1, actualDistanceMeters / 1000);
+      if (actualElevationGainM < Math.max(150, km * 12)) {
         return false;
       }
     }

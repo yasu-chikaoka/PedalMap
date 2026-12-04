@@ -141,7 +141,7 @@ export class GenerateRouteUseCase {
       baselineElevationGainM,
       startElevationM,
       command.preferences,
-      5,
+      6,
     );
 
     // 3. Parallel candidate routing & evaluation
@@ -157,6 +157,14 @@ export class GenerateRouteUseCase {
         ? 'cycleway'
         : command.preferences.roadPreference;
 
+    const effectiveProbeHillPref = command.preferences.hasElevationTarget
+      ? command.preferences.targetElevationGainM > baselineElevationGainM + 40
+        ? 'hilly'
+        : command.preferences.targetElevationGainM < baselineElevationGainM - 40
+          ? 'flat'
+          : command.preferences.hillPreference
+      : command.preferences.hillPreference;
+
     const candidateTasks: Array<Promise<RawRouteResult[]>> = topProbes.map(
       (probe, idx) => {
         let candidateTargetPct = command.preferences.targetCyclewayRatioPct;
@@ -166,7 +174,7 @@ export class GenerateRouteUseCase {
         ) {
           const feedbackDelta =
             command.preferences.targetCyclewayRatioPct - baselineActualPct;
-          const spreadOffsets = [0, 15, -15, 30, -30];
+          const spreadOffsets = [0, 15, -15, 30, -30, 0];
           const offset = spreadOffsets[idx % spreadOffsets.length] ?? 0;
           candidateTargetPct = Math.max(
             1,
@@ -187,7 +195,7 @@ export class GenerateRouteUseCase {
             end: effectiveEnd,
             waypoints: probe.waypoints,
             bikeType: command.preferences.bikeType,
-            hillPreference: command.preferences.hillPreference,
+            hillPreference: effectiveProbeHillPref,
             roadPreference: effectiveProbeRoadPref,
             targetCyclewayRatioPct: candidateTargetPct,
             alternates: 0,
@@ -275,10 +283,16 @@ export class GenerateRouteUseCase {
           this.noiseFilter,
         );
 
+        const maxGradePct = profile.samples.reduce(
+          (max, sample) => Math.max(max, sample.gradePct),
+          0,
+        );
+
         const cost = this.costCalculator.calculate(
           {
             distanceMeters: raw.distanceMeters,
             elevationGainMeters: profile.summary.totalElevationGainM,
+            maxGradePct,
             path: coords,
             roadQuality,
           },

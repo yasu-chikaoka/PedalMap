@@ -11,7 +11,7 @@ describe('useRoute hook (progressive loading & cancellation)', () => {
     targetElevation: 200,
     targetCyclewayRatio: 50,
     bikeType: 'road' as const,
-    hillPreference: 'balanced' as const,
+    hillMode: 'balanced' as const,
     roadPreference: 'cycleway' as const,
     isLoop: false,
     spotCategories: ['cafe' as const],

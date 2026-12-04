@@ -67,7 +67,7 @@ describe('Application Use Cases', () => {
     expect(plan.polyline5.precision).toBe(5);
     expect(plan.summary.distance.meters).toBe(25_200);
     expect(plan.summary.elevationSource).toBe('valhalla');
-    expect(mockEngine.computeRoute).toHaveBeenCalledTimes(6); // 1 baseline + 5 parallel candidates
+    expect(mockEngine.computeRoute).toHaveBeenCalledTimes(7); // 1 baseline + 6 parallel candidates
   });
 
   it('ComputeElevationProfileUseCase deduplicates tiles, caches in L2, and falls back to Valhalla on outage', async () => {
