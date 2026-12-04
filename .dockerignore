@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+**/dist
+**/.next
+**/out
+**/coverage
+valhalla-data
+osrm-data
+.git
+.env
+.env.local

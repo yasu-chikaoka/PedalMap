@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+out
+coverage
+valhalla-data
+osrm-data
+package-lock.json
+next-env.d.ts
+*.md

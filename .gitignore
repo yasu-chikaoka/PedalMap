@@ -1,20 +1,22 @@
-# OSRM Data
-osrm-data/*.pbf
-osrm-data/*.osrm*
-osrm-data/bicycle.lua
-osrm-data/lib/
+# Routing / Map Data
+osrm-data/
+valhalla-data/
 
-# Backend Build
-backend/build/
-backend/uploads/
-backend/server.log
+# Node / Monorepo
+node_modules/
+**/node_modules/
+**/dist/
+**/.next/
+**/out/
+**/coverage/
+**/next-env.d.ts
+**/*.tsbuildinfo
+apps/web/AGENTS.md
 
-# Frontend
-frontend/node_modules/
-frontend/.next/
-frontend/out/
-frontend/.env.local
+# Environment
 .env
+.env.local
+apps/web/.env.local
 
 # System
 .DS_Store
@@ -26,5 +28,5 @@ Thumbs.db
 # Logs
 *.log
 
-# aider
+# Misc
 .aider*
