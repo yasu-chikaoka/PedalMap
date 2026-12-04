@@ -44,6 +44,12 @@ interface ValhallaTraceEdge {
   bicycle_network?: number;
   length?: number;
   road_class?: string;
+  speed_limit?: number;
+  lane_count?: number;
+  shoulder?: boolean;
+  tunnel?: boolean;
+  density?: number;
+  surface?: string;
 }
 
 interface ValhallaTraceResponse {
@@ -76,11 +82,31 @@ const HILL_USE_FACTORS: Record<HillPreference, number> = {
 
 const ROAD_PREFERENCE_PRESETS: Record<
   RoadPreference,
-  { use_roads: number; use_living_streets: number }
+  {
+    use_roads: number;
+    use_living_streets: number;
+    maneuver_penalty: number;
+    alley_factor: number;
+  }
 > = {
-  cycleway: { use_roads: 0.05, use_living_streets: 0.7 },
-  balanced: { use_roads: 0.25, use_living_streets: 0.5 },
-  direct: { use_roads: 0.8, use_living_streets: 0.2 },
+  cycleway: {
+    use_roads: 0.05,
+    use_living_streets: 0.65,
+    maneuver_penalty: 7,
+    alley_factor: 3.0,
+  },
+  balanced: {
+    use_roads: 0.25,
+    use_living_streets: 0.5,
+    maneuver_penalty: 6,
+    alley_factor: 2.5,
+  },
+  direct: {
+    use_roads: 0.8,
+    use_living_streets: 0.2,
+    maneuver_penalty: 5,
+    alley_factor: 2.0,
+  },
 };
 
 export class ValhallaRoutingAdapter implements IRoutingEnginePort {
@@ -100,8 +126,12 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
   ): Promise<RawRouteResult[]> {
     const bikePreset = BIKE_COSTING_PRESETS[query.bikeType];
     const useHills = HILL_USE_FACTORS[query.hillPreference];
-    const roadPreset =
+    const baseRoadPreset =
       ROAD_PREFERENCE_PRESETS[query.roadPreference ?? 'cycleway'];
+    const roadPreset = this.applyCyclewayTarget(
+      baseRoadPreset,
+      query.targetCyclewayRatioPct ?? 0,
+    );
 
     const locations = [
       { lat: query.start.lat, lon: query.start.lon, type: 'break' },
@@ -121,6 +151,10 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
           ...bikePreset,
           ...roadPreset,
           use_hills: useHills,
+          use_ferry: 0.0,
+          service_penalty: 15,
+          service_factor: 1.5,
+          gate_penalty: 300,
         },
       },
       units: 'kilometers',
@@ -192,7 +226,7 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
         {
           encoded_polyline: polyline.value,
           costing: 'bicycle',
-          shape_match: 'edge_walk',
+          shape_match: 'walk_or_snap',
           filters: {
             attributes: [
               'edge.use',
@@ -200,6 +234,12 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
               'edge.bicycle_network',
               'edge.length',
               'edge.road_class',
+              'edge.speed_limit',
+              'edge.lane_count',
+              'edge.shoulder',
+              'edge.tunnel',
+              'edge.density',
+              'edge.surface',
             ],
             action: 'include',
           },
@@ -214,46 +254,121 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
 
       let totalKm = 0;
       let cyclewayKm = 0;
-      let bikeFriendlyKm = 0;
+      let quietRoadKm = 0;
+      let residentialKm = 0;
       let arterialKm = 0;
+      let highSpeedCarKm = 0;
+      let lowVisibilityKm = 0;
+      let tunnelKm = 0;
+      let poorSurfaceKm = 0;
+      let stepsCount = 0;
 
       for (const edge of edges) {
         const len = edge.length ?? 0;
         if (len <= 0) continue;
         totalKm += len;
 
+        if (edge.use === 'steps') {
+          stepsCount++;
+          continue;
+        }
+
+        const hasBikeLane =
+          edge.cycle_lane !== undefined && edge.cycle_lane !== 'none';
         const isDedicatedCycle =
           edge.use === 'cycleway' ||
           edge.use === 'path' ||
           edge.use === 'bridleway' ||
-          (edge.cycle_lane !== undefined && edge.cycle_lane !== 'none') ||
+          hasBikeLane ||
           (edge.bicycle_network !== undefined && edge.bicycle_network > 0);
-
-        const isQuietRoad =
-          isDedicatedCycle ||
-          edge.use === 'living_street' ||
-          edge.road_class === 'residential' ||
-          edge.road_class === 'unclassified' ||
-          edge.road_class === 'service_other';
 
         const isArterial =
           edge.road_class === 'primary' ||
           edge.road_class === 'trunk' ||
           edge.road_class === 'motorway';
 
-        if (isDedicatedCycle) cyclewayKm += len;
-        if (isQuietRoad) bikeFriendlyKm += len;
-        if (isArterial) arterialKm += len;
+        if (isDedicatedCycle) {
+          cyclewayKm += len;
+        } else if (
+          edge.use === 'living_street' ||
+          edge.road_class === 'unclassified' ||
+          edge.road_class === 'service_other'
+        ) {
+          quietRoadKm += len;
+        } else if (edge.road_class === 'residential') {
+          residentialKm += len;
+        } else if (isArterial) {
+          arterialKm += len;
+        }
+
+        // Behind-the-scenes safety metrics
+        const speedLimit = edge.speed_limit ?? 0;
+        const laneCount = edge.lane_count ?? 1;
+        const hasShoulder = edge.shoulder === true;
+        const isMotorRamp = edge.use === 'ramp' || edge.use === 'turn_channel';
+
+        if (
+          !isDedicatedCycle &&
+          (isArterial ||
+            isMotorRamp ||
+            (speedLimit >= 50 && !hasShoulder) ||
+            (laneCount >= 3 && !hasShoulder))
+        ) {
+          highSpeedCarKm += len;
+        }
+
+        const isTunnel = edge.tunnel === true;
+        if (isTunnel) {
+          tunnelKm += len;
+          lowVisibilityKm += len;
+        } else if (
+          edge.use === 'alley' ||
+          edge.use === 'parking_aisle' ||
+          edge.use === 'driveway' ||
+          ((edge.density ?? 0) >= 13 &&
+            (edge.road_class === 'residential' ||
+              edge.road_class === 'service_other') &&
+            !hasShoulder &&
+            !isDedicatedCycle)
+        ) {
+          lowVisibilityKm += len;
+        }
+
+        if (edge.surface && !['paved_smooth', 'paved'].includes(edge.surface)) {
+          poorSurfaceKm += len;
+        }
       }
 
       if (totalKm <= 0) {
         return null;
       }
 
+      const cyclewayRatio = Math.min(1, cyclewayKm / totalKm);
+      const quietRoadRatio = Math.min(1, quietRoadKm / totalKm);
+      const residentialRatio = Math.min(1, residentialKm / totalKm);
+      const arterialRatio = Math.min(1, arterialKm / totalKm);
+      const highSpeedCarRoadRatio = Math.min(1, highSpeedCarKm / totalKm);
+      const lowVisibilityRatio = Math.min(1, lowVisibilityKm / totalKm);
+      const tunnelRatio = Math.min(1, tunnelKm / totalKm);
+      const poorSurfaceRatio = Math.min(1, poorSurfaceKm / totalKm);
+
+      // Strict weighted comfort score: dedicated cycleway (1.0), quiet road (0.65), residential backstreet (0.30)
+      const bikeFriendlyRatio = Math.min(
+        1,
+        cyclewayRatio * 1.0 + quietRoadRatio * 0.65 + residentialRatio * 0.3,
+      );
+
       return {
-        cyclewayRatio: Math.min(1, cyclewayKm / totalKm),
-        bikeFriendlyRatio: Math.min(1, bikeFriendlyKm / totalKm),
-        arterialRatio: Math.min(1, arterialKm / totalKm),
+        cyclewayRatio,
+        quietRoadRatio,
+        residentialRatio,
+        bikeFriendlyRatio,
+        arterialRatio,
+        highSpeedCarRoadRatio,
+        lowVisibilityRatio,
+        tunnelRatio,
+        poorSurfaceRatio,
+        stepsCount,
       };
     } catch {
       return null;
@@ -271,6 +386,40 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
     } catch {
       return false;
     }
+  }
+
+  private applyCyclewayTarget(
+    base: {
+      use_roads: number;
+      use_living_streets: number;
+      maneuver_penalty: number;
+      alley_factor: number;
+    },
+    targetCyclewayRatioPct: number,
+  ): {
+    use_roads: number;
+    use_living_streets: number;
+    maneuver_penalty: number;
+    alley_factor: number;
+  } {
+    if (targetCyclewayRatioPct <= 0) {
+      return base;
+    }
+    // Map target 1%..100% smoothly across full road tolerance range (0.90 -> 0.01)
+    // instead of clamping to the 'cycleway' preset floor.
+    const ratio = Math.max(0, Math.min(1, targetCyclewayRatioPct / 100));
+    const useRoads = Number(
+      Math.max(0.01, 0.9 * (1 - ratio) ** 1.8).toFixed(3),
+    );
+    const useLivingStreets = Number((0.15 + ratio * 0.7).toFixed(2));
+    const maneuverPenalty = Math.round(5 + ratio * 4);
+    const alleyFactor = Number((2.0 + ratio * 1.5).toFixed(1));
+    return {
+      use_roads: useRoads,
+      use_living_streets: useLivingStreets,
+      maneuver_penalty: maneuverPenalty,
+      alley_factor: alleyFactor,
+    };
   }
 
   private parseTrip(trip: ValhallaTrip): RawRouteResult | null {

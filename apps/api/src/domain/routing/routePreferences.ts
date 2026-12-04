@@ -7,6 +7,7 @@ export type RoadPreference = 'cycleway' | 'balanced' | 'direct';
 export interface RoutePreferencesProps {
   targetDistanceKm: number;
   targetElevationGainM: number;
+  targetCyclewayRatioPct?: number;
   bikeType: BikeType;
   hillPreference: HillPreference;
   roadPreference?: RoadPreference;
@@ -17,6 +18,7 @@ export class RoutePreferences {
   private constructor(
     public readonly targetDistanceKm: number,
     public readonly targetElevationGainM: number,
+    public readonly targetCyclewayRatioPct: number,
     public readonly bikeType: BikeType,
     public readonly hillPreference: HillPreference,
     public readonly roadPreference: RoadPreference,
@@ -42,9 +44,20 @@ export class RoutePreferences {
         `Invalid targetElevationGainM: ${props.targetElevationGainM}`,
       );
     }
+    const targetCyclewayRatioPct = props.targetCyclewayRatioPct ?? 0;
+    if (
+      !Number.isFinite(targetCyclewayRatioPct) ||
+      targetCyclewayRatioPct < 0 ||
+      targetCyclewayRatioPct > 100
+    ) {
+      throw new ValidationDomainError(
+        `Invalid targetCyclewayRatioPct: ${targetCyclewayRatioPct}`,
+      );
+    }
     return new RoutePreferences(
       props.targetDistanceKm,
       props.targetElevationGainM,
+      targetCyclewayRatioPct,
       props.bikeType,
       props.hillPreference,
       props.roadPreference ?? 'cycleway',
@@ -60,13 +73,23 @@ export class RoutePreferences {
     return this.targetElevationGainM > 0;
   }
 
+  get hasCyclewayRatioTarget(): boolean {
+    return this.targetCyclewayRatioPct > 0;
+  }
+
   get requiresOptimization(): boolean {
-    return this.hasDistanceTarget || this.hasElevationTarget || this.isLoop;
+    return (
+      this.hasDistanceTarget ||
+      this.hasElevationTarget ||
+      this.hasCyclewayRatioTarget ||
+      this.isLoop
+    );
   }
 
   isSatisfiedBy(
     actualDistanceMeters: number,
     actualElevationGainM: number,
+    actualCyclewayRatioPct?: number,
   ): boolean {
     if (this.isLoop && actualDistanceMeters < 1000) {
       return false;
@@ -88,6 +111,15 @@ export class RoutePreferences {
       );
       const tolerance = Math.max(50, this.targetElevationGainM * 0.15);
       if (elevationDiff > tolerance) {
+        return false;
+      }
+    }
+
+    if (this.hasCyclewayRatioTarget) {
+      if (
+        actualCyclewayRatioPct === undefined ||
+        Math.abs(actualCyclewayRatioPct - this.targetCyclewayRatioPct) > 8
+      ) {
         return false;
       }
     }

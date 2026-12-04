@@ -1,5 +1,6 @@
 import { Coordinate } from '../shared/coordinate.js';
 import { RoutePreferences } from './routePreferences.js';
+import { RouteSafetyPolicy } from './routeSafetyPolicy.js';
 import { RoadQualityMetrics } from './routingEnginePort.js';
 
 export interface RouteEvaluationMetrics {
@@ -13,8 +14,14 @@ export class RouteCostCalculator {
   private static readonly WEIGHT_DISTANCE = 1.0;
   private static readonly WEIGHT_ELEVATION = 1.4;
   private static readonly WEIGHT_BACKTRACK = 0.6;
-  private static readonly WEIGHT_CYCLEWAY_BONUS = 0.55;
-  private static readonly WEIGHT_ARTERIAL_PENALTY = 0.45;
+  private static readonly WEIGHT_CYCLEWAY_BONUS = 0.65;
+  private static readonly WEIGHT_CYCLEWAY_SHORTFALL = 2.6;
+  private static readonly WEIGHT_ARTERIAL_PENALTY = 0.55;
+  private static readonly WEIGHT_STEPS_PENALTY = 0.35;
+  private static readonly WEIGHT_EXCESSIVE_TURNS = 0.25;
+  private static readonly COMFORTABLE_TURNS_PER_KM = 1.8;
+
+  constructor(private readonly safetyPolicy = new RouteSafetyPolicy()) {}
 
   calculate(
     metrics: RouteEvaluationMetrics,
@@ -41,18 +48,91 @@ export class RouteCostCalculator {
     const backtrackRatio = this.estimateBacktrackRatio(metrics.path);
     cost += RouteCostCalculator.WEIGHT_BACKTRACK * backtrackRatio;
 
-    if (metrics.roadQuality && preferences.roadPreference === 'cycleway') {
-      // Reward dedicated cycleways/bike lanes/quiet roads and penalize busy arterials
-      const qualityScore =
-        metrics.roadQuality.cyclewayRatio * 0.7 +
-        metrics.roadQuality.bikeFriendlyRatio * 0.3;
-      cost -= RouteCostCalculator.WEIGHT_CYCLEWAY_BONUS * qualityScore;
+    // Penalize zig-zag residential backstreets with excessive sharp turns per km
+    const turnsPerKm = this.estimateSharpTurnsPerKm(
+      metrics.path,
+      metrics.distanceMeters,
+    );
+    if (turnsPerKm > RouteCostCalculator.COMFORTABLE_TURNS_PER_KM) {
       cost +=
-        RouteCostCalculator.WEIGHT_ARTERIAL_PENALTY *
-        metrics.roadQuality.arterialRatio;
+        RouteCostCalculator.WEIGHT_EXCESSIVE_TURNS *
+        (turnsPerKm - RouteCostCalculator.COMFORTABLE_TURNS_PER_KM);
+    }
+
+    if (metrics.roadQuality) {
+      // Penalize staircases requiring bike-carry (especially for road/hybrid bikes)
+      if (metrics.roadQuality.stepsCount > 0) {
+        cost +=
+          RouteCostCalculator.WEIGHT_STEPS_PENALTY *
+          metrics.roadQuality.stepsCount;
+      }
+
+      if (preferences.hasCyclewayRatioTarget) {
+        // Match requested ratio on BOTH sides (under-shoot slightly heavier than over-shoot)
+        const actualPct = metrics.roadQuality.bikeFriendlyRatio * 100;
+        const diff = preferences.targetCyclewayRatioPct - actualPct;
+        const normalizedError =
+          diff >= 0
+            ? (diff / 100) * RouteCostCalculator.WEIGHT_CYCLEWAY_SHORTFALL
+            : (-diff / 100) *
+              (RouteCostCalculator.WEIGHT_CYCLEWAY_SHORTFALL * 0.75);
+        cost += normalizedError;
+      } else if (preferences.roadPreference === 'cycleway') {
+        // When no explicit percentage is set, maximize cycleway quality
+        const qualityScore =
+          metrics.roadQuality.cyclewayRatio * 0.75 +
+          metrics.roadQuality.bikeFriendlyRatio * 0.25;
+        cost -= RouteCostCalculator.WEIGHT_CYCLEWAY_BONUS * qualityScore;
+        cost +=
+          RouteCostCalculator.WEIGHT_ARTERIAL_PENALTY *
+          metrics.roadQuality.arterialRatio;
+      }
+
+      // Behind-the-scenes safety policy: always favor safer routes (avoiding high-speed motorways,
+      // tunnels, and low-visibility alleys/blind corners) without breaking user preferences.
+      const safety = this.safetyPolicy.evaluate(
+        metrics.roadQuality,
+        metrics.path,
+        metrics.distanceMeters,
+        preferences.bikeType,
+      );
+      const safetyWeight = preferences.roadPreference === 'direct' ? 0.45 : 1.0;
+      cost += safety.riskPenalty * safetyWeight;
     }
 
     return cost;
+  }
+
+  private estimateSharpTurnsPerKm(
+    path: readonly Coordinate[],
+    distanceMeters: number,
+  ): number {
+    if (path.length < 3 || distanceMeters < 500) {
+      return 0;
+    }
+    let sharpTurns = 0;
+    for (let i = 1; i < path.length - 1; i++) {
+      const a = path[i - 1]!;
+      const b = path[i]!;
+      const c = path[i + 1]!;
+      const v1x = b.lon - a.lon;
+      const v1y = b.lat - a.lat;
+      const v2x = c.lon - b.lon;
+      const v2y = c.lat - b.lat;
+      const m1 = Math.hypot(v1x, v1y);
+      const m2 = Math.hypot(v2x, v2y);
+      if (m1 > 1e-5 && m2 > 1e-5) {
+        const cos = Math.max(
+          -1,
+          Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)),
+        );
+        const angleDeg = (Math.acos(cos) * 180) / Math.PI;
+        if (angleDeg >= 55) {
+          sharpTurns++;
+        }
+      }
+    }
+    return sharpTurns / Math.max(1, distanceMeters / 1000);
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   RouteSummary,
 } from '../../domain/routing/routePlan.js';
 import { RoutePreferences } from '../../domain/routing/routePreferences.js';
+import { RouteSafetyPolicy } from '../../domain/routing/routeSafetyPolicy.js';
 import {
   IRoutingEnginePort,
   RawRouteResult,
@@ -43,6 +44,7 @@ export class GenerateRouteUseCase {
     private readonly costCalculator = new RouteCostCalculator(),
     private readonly pathResampler = new PathResampler(),
     private readonly noiseFilter = new ElevationNoiseFilter(),
+    private readonly safetyPolicy = new RouteSafetyPolicy(),
   ) {}
 
   async execute(
@@ -59,6 +61,7 @@ export class GenerateRouteUseCase {
       command.start.distanceTo(effectiveEnd).meters < 200;
 
     const evaluatedPool: EvaluatedRoute[] = [];
+    let baselineRequiresSaferAlternative = false;
 
     if (!isDegenerateLoop) {
       const baselineRawRoutes = await this.routingEngine.computeRoute(
@@ -69,6 +72,7 @@ export class GenerateRouteUseCase {
           bikeType: command.preferences.bikeType,
           hillPreference: command.preferences.hillPreference,
           roadPreference: command.preferences.roadPreference,
+          targetCyclewayRatioPct: command.preferences.targetCyclewayRatioPct,
           alternates: 2,
         },
         signal,
@@ -85,12 +89,27 @@ export class GenerateRouteUseCase {
       if (evaluatedPool.length > 0) {
         evaluatedPool.sort((a, b) => a.cost - b.cost);
         const bestBaseline = evaluatedPool[0]!;
+        const bestCyclewayRatioPct = bestBaseline.roadQuality
+          ? Math.round(bestBaseline.roadQuality.bikeFriendlyRatio * 100)
+          : undefined;
+        const baselineSafety = this.safetyPolicy.evaluate(
+          bestBaseline.roadQuality,
+          bestBaseline.path,
+          bestBaseline.raw.distanceMeters,
+          command.preferences.bikeType,
+        );
+        baselineRequiresSaferAlternative =
+          baselineSafety.requiresSaferAlternative &&
+          command.preferences.roadPreference !== 'direct';
+
         if (
-          !command.preferences.requiresOptimization ||
-          command.preferences.isSatisfiedBy(
-            bestBaseline.raw.distanceMeters,
-            bestBaseline.profile.summary.totalElevationGainM,
-          )
+          !baselineRequiresSaferAlternative &&
+          (!command.preferences.requiresOptimization ||
+            command.preferences.isSatisfiedBy(
+              bestBaseline.raw.distanceMeters,
+              bestBaseline.profile.summary.totalElevationGainM,
+              bestCyclewayRatioPct,
+            ))
         ) {
           return this.toRoutePlan(evaluatedPool);
         }
@@ -126,27 +145,87 @@ export class GenerateRouteUseCase {
     );
 
     // 3. Parallel candidate routing & evaluation
-    const routeResults = await Promise.allSettled(
-      topProbes.map((probe) =>
-        this.routingEngine.computeRoute(
+    // When a specific cycleway ratio is targeted, vary the effective target slightly
+    // around feedback-adjusted values so the candidate pool spans the desired ratio.
+    const baselineActualPct = evaluatedPool[0]?.roadQuality
+      ? Math.round(evaluatedPool[0].roadQuality.bikeFriendlyRatio * 100)
+      : undefined;
+
+    const effectiveProbeRoadPref =
+      baselineRequiresSaferAlternative &&
+      !command.preferences.hasCyclewayRatioTarget
+        ? 'cycleway'
+        : command.preferences.roadPreference;
+
+    const candidateTasks: Array<Promise<RawRouteResult[]>> = topProbes.map(
+      (probe, idx) => {
+        let candidateTargetPct = command.preferences.targetCyclewayRatioPct;
+        if (
+          command.preferences.hasCyclewayRatioTarget &&
+          baselineActualPct !== undefined
+        ) {
+          const feedbackDelta =
+            command.preferences.targetCyclewayRatioPct - baselineActualPct;
+          const spreadOffsets = [0, 15, -15, 30, -30];
+          const offset = spreadOffsets[idx % spreadOffsets.length] ?? 0;
+          candidateTargetPct = Math.max(
+            1,
+            Math.min(
+              100,
+              Math.round(
+                command.preferences.targetCyclewayRatioPct +
+                  feedbackDelta * 0.6 +
+                  offset,
+              ),
+            ),
+          );
+        }
+
+        return this.routingEngine.computeRoute(
           {
             start: command.start,
             end: effectiveEnd,
             waypoints: probe.waypoints,
             bikeType: command.preferences.bikeType,
             hillPreference: command.preferences.hillPreference,
-            roadPreference: command.preferences.roadPreference,
+            roadPreference: effectiveProbeRoadPref,
+            targetCyclewayRatioPct: candidateTargetPct,
             alternates: 0,
           },
           signal,
-        ),
-      ),
+        );
+      },
     );
+
+    // When safety fallback triggers on a non-cycleway baseline, also query direct safer alternates
+    if (
+      baselineRequiresSaferAlternative &&
+      !isDegenerateLoop &&
+      command.preferences.roadPreference !== 'cycleway'
+    ) {
+      candidateTasks.push(
+        this.routingEngine.computeRoute(
+          {
+            start: command.start,
+            end: effectiveEnd,
+            waypoints: command.waypoints,
+            bikeType: command.preferences.bikeType,
+            hillPreference: command.preferences.hillPreference,
+            roadPreference: 'cycleway',
+            targetCyclewayRatioPct: 0,
+            alternates: 2,
+          },
+          signal,
+        ),
+      );
+    }
+
+    const routeResults = await Promise.allSettled(candidateTasks);
 
     const candidateRawRoutes: RawRouteResult[] = [];
     for (const settled of routeResults) {
       if (settled.status === 'fulfilled' && settled.value.length > 0) {
-        candidateRawRoutes.push(settled.value[0]!);
+        candidateRawRoutes.push(...settled.value);
       }
     }
 
@@ -261,16 +340,23 @@ export class GenerateRouteUseCase {
   }
 
   private toSummary(evaluated: EvaluatedRoute): RouteSummary {
+    const rq = evaluated.roadQuality;
     return {
       distance: Distance.fromMeters(evaluated.raw.distanceMeters),
       estimatedMovingTimeSeconds: Math.round(evaluated.raw.durationSeconds),
       elevation: evaluated.profile.summary,
       elevationSource: evaluated.profile.source,
-      ...(evaluated.roadQuality
+      ...(rq
         ? {
-            cyclewayRatioPct: Math.round(
-              evaluated.roadQuality.bikeFriendlyRatio * 100,
-            ),
+            cyclewayRatioPct: Math.round(rq.bikeFriendlyRatio * 100),
+            roadBreakdown: {
+              dedicatedCyclewayPct: Math.round(rq.cyclewayRatio * 100),
+              quietRoadPct: Math.round(
+                (rq.quietRoadRatio + rq.residentialRatio) * 100,
+              ),
+              arterialRoadPct: Math.round(rq.arterialRatio * 100),
+              stepsCount: rq.stepsCount,
+            },
           }
         : {}),
     };

@@ -6,6 +6,7 @@ import {
   MapPin,
   Navigation,
   RefreshCw,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { useCallback } from 'react';
@@ -46,6 +47,8 @@ interface ControlPanelProps {
   setTargetDistance: (dist: number) => void;
   targetElevation: number;
   setTargetElevation: (elev: number) => void;
+  targetCyclewayRatio: number;
+  setTargetCyclewayRatio: (ratio: number) => void;
   bikeType: BikeType;
   setBikeType: (type: BikeType) => void;
   hillPreference: HillPreference;
@@ -63,6 +66,7 @@ interface ControlPanelProps {
   routeData: RouteViewModel | null;
   onGenerate: () => void;
   onCancel: () => void;
+  onClear: () => void;
   onGetCurrentLocation: () => void;
   onSpotClick: (stop: Stop) => void;
 }
@@ -82,6 +86,8 @@ export const ControlPanel = ({
   setTargetDistance,
   targetElevation,
   setTargetElevation,
+  targetCyclewayRatio,
+  setTargetCyclewayRatio,
   bikeType,
   setBikeType,
   hillPreference,
@@ -99,6 +105,7 @@ export const ControlPanel = ({
   routeData,
   onGenerate,
   onCancel,
+  onClear,
   onGetCurrentLocation,
   onSpotClick,
 }: ControlPanelProps) => {
@@ -346,6 +353,37 @@ export const ControlPanel = ({
             </select>
           </div>
 
+          <div>
+            <div className="flex justify-between items-center mb-1">
+              <label
+                htmlFor="target-cycleway-ratio"
+                className="block text-xs font-medium text-gray-700"
+              >
+                {UI_TEXT.LABELS.TARGET_CYCLEWAY_RATIO}
+              </label>
+              <span className="text-xs font-mono font-semibold text-blue-700">
+                {targetCyclewayRatio === 0
+                  ? '自動（道路優先に従う）'
+                  : `目標 ${targetCyclewayRatio}%`}
+              </span>
+            </div>
+            <input
+              id="target-cycleway-ratio"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={targetCyclewayRatio}
+              onChange={(e) => setTargetCyclewayRatio(Number(e.target.value))}
+              className="w-full accent-blue-600 cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] text-gray-400">
+              <span>指定なし (0%)</span>
+              <span>50%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label
@@ -438,6 +476,18 @@ export const ControlPanel = ({
               {UI_TEXT.BUTTONS.CANCEL}
             </button>
           )}
+          {!loading && (routeData || error) && (
+            <button
+              type="button"
+              onClick={onClear}
+              className="px-3 py-3 rounded-lg border border-gray-300 text-gray-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200 flex items-center gap-1 text-sm font-medium transition-colors"
+              aria-label={UI_TEXT.BUTTONS.CLEAR_ROUTE}
+              title="表示中のルートをクリア"
+            >
+              <Trash2 size={16} />
+              {UI_TEXT.BUTTONS.CLEAR_ROUTE}
+            </button>
+          )}
         </div>
 
         {error && (
@@ -452,6 +502,7 @@ export const ControlPanel = ({
         {routeData && (
           <RouteStats
             routeData={routeData}
+            targetCyclewayRatio={targetCyclewayRatio}
             elevationLoading={elevationLoading}
             spotsLoading={spotsLoading}
             onSpotClick={onSpotClick}

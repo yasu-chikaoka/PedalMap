@@ -143,6 +143,15 @@ describe('Home Page', () => {
     expect(
       await screen.findByText(/サイクルスタンド併設 焙煎カフェ #1/),
     ).toBeInTheDocument();
+
+    // Clear route button removes displayed route stats and spots
+    fireEvent.click(screen.getByRole('button', { name: /クリア/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/25\.00/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/サイクルスタンド併設 焙煎カフェ #1/),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('displays error message when route generation fails', async () => {

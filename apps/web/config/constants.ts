@@ -52,6 +52,7 @@ export const APP_CONFIG = {
   ROUTES: {
     DEFAULT_DISTANCE_KM: 30,
     DEFAULT_ELEVATION_M: 200,
+    DEFAULT_CYCLEWAY_RATIO_PCT: 0,
     DEFAULT_BIKE_TYPE: 'road' as BikeType,
     DEFAULT_HILL_PREFERENCE: 'balanced' as HillPreference,
     DEFAULT_ROAD_PREFERENCE: 'cycleway' as RoadPreference,
@@ -123,6 +124,7 @@ export const UI_TEXT = {
     SPOT_CATEGORIES: '提案スポット',
     TARGET_DISTANCE: '希望走行距離 (km)',
     TARGET_ELEVATION: '希望獲得標高 (m)',
+    TARGET_CYCLEWAY_RATIO: '希望 自転車快適道率 (%)',
     TOTAL_DISTANCE: 'Total Distance',
     EST_TIME: 'Est. Time',
     ELEVATION_GAIN: 'Elevation Gain',
@@ -130,6 +132,7 @@ export const UI_TEXT = {
   BUTTONS: {
     SEARCHING: '検索中...',
     CANCEL: 'キャンセル',
+    CLEAR_ROUTE: 'クリア',
     GENERATE_ROUTE: 'ルートを生成',
     ADD_WAYPOINT: '経由地に追加',
   },

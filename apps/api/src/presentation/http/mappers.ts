@@ -24,6 +24,16 @@ function mapRouteSummary(summary: RouteSummary): RouteSummaryDto {
     ...(summary.cyclewayRatioPct !== undefined
       ? { cycleway_ratio_pct: summary.cyclewayRatioPct }
       : {}),
+    ...(summary.roadBreakdown
+      ? {
+          road_breakdown: {
+            dedicated_cycleway_pct: summary.roadBreakdown.dedicatedCyclewayPct,
+            quiet_road_pct: summary.roadBreakdown.quietRoadPct,
+            arterial_road_pct: summary.roadBreakdown.arterialRoadPct,
+            steps_count: summary.roadBreakdown.stepsCount,
+          },
+        }
+      : {}),
   };
 }
 

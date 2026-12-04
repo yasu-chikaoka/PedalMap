@@ -7,6 +7,7 @@ import type { ElevationSource, RouteViewModel, Stop } from '@/types';
 
 interface RouteStatsProps {
   routeData: RouteViewModel;
+  targetCyclewayRatio?: number;
   elevationLoading: boolean;
   spotsLoading: boolean;
   onSpotClick: (stop: Stop) => void;
@@ -27,10 +28,17 @@ const CATEGORY_LABELS: Record<Stop['category'], string> = {
 
 export const RouteStats = ({
   routeData,
+  targetCyclewayRatio = 0,
   elevationLoading,
   spotsLoading,
   onSpotClick,
 }: RouteStatsProps) => {
+  const actualCyclewayPct = routeData.summary.cycleway_ratio_pct;
+  const cyclewayTargetMet =
+    actualCyclewayPct !== undefined &&
+    targetCyclewayRatio > 0 &&
+    Math.abs(actualCyclewayPct - targetCyclewayRatio) <= 10;
+
   return (
     <div className="p-4 bg-green-50 border border-green-200 rounded-lg space-y-3">
       <div className="flex items-center justify-between gap-2 border-b border-green-200 pb-2">
@@ -38,9 +46,22 @@ export const RouteStats = ({
           {UI_TEXT.TITLES.ROUTE_RESULT}
         </h3>
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
-          {routeData.summary.cycleway_ratio_pct !== undefined && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 font-medium">
-              自転車快適道 {routeData.summary.cycleway_ratio_pct}%
+          {actualCyclewayPct !== undefined && (
+            <span
+              className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${
+                targetCyclewayRatio > 0
+                  ? cyclewayTargetMet
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-amber-50 border-amber-300 text-amber-800'
+                  : 'bg-blue-50 border-blue-200 text-blue-800'
+              }`}
+            >
+              自転車快適道 {actualCyclewayPct}%
+              {targetCyclewayRatio > 0
+                ? cyclewayTargetMet
+                  ? ` (目標${targetCyclewayRatio}%達成)`
+                  : ` / 目標${targetCyclewayRatio}%`
+                : ''}
             </span>
           )}
           <span className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-800 flex items-center gap-1">
@@ -88,6 +109,27 @@ export const RouteStats = ({
           </p>
         </div>
       </div>
+
+      {routeData.summary.road_breakdown && (
+        <div className="bg-white rounded border border-green-200 px-2.5 py-2 text-[11px] flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-gray-600 mr-0.5">道路内訳:</span>
+          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 font-medium">
+            専用道・レーン{' '}
+            {routeData.summary.road_breakdown.dedicated_cycleway_pct}%
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 font-medium">
+            静穏道 {routeData.summary.road_breakdown.quiet_road_pct}%
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700">
+            幹線道 {routeData.summary.road_breakdown.arterial_road_pct}%
+          </span>
+          {routeData.summary.road_breakdown.steps_count > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium">
+              階段 {routeData.summary.road_breakdown.steps_count}箇所
+            </span>
+          )}
+        </div>
+      )}
 
       <ElevationChart profile={routeData.elevationProfile} />
 

@@ -3,6 +3,7 @@ import { ElevationGuidedCandidateSelector } from '../../src/domain/routing/candi
 import { DetourProbeStrategy } from '../../src/domain/routing/detourProbeStrategy.js';
 import { RouteCostCalculator } from '../../src/domain/routing/routeCostCalculator.js';
 import { RoutePreferences } from '../../src/domain/routing/routePreferences.js';
+import { RouteSafetyPolicy } from '../../src/domain/routing/routeSafetyPolicy.js';
 import { Coordinate } from '../../src/domain/shared/coordinate.js';
 import { ValidationDomainError } from '../../src/domain/shared/errors.js';
 import { EncodedPolyline } from '../../src/domain/shared/polyline.js';
@@ -138,8 +139,11 @@ describe('Routing Domain Layer', () => {
         path: cleanPath,
         roadQuality: {
           cyclewayRatio: 0.6,
-          bikeFriendlyRatio: 0.85,
+          quietRoadRatio: 0.25,
+          residentialRatio: 0.05,
+          bikeFriendlyRatio: 0.78,
           arterialRatio: 0.02,
+          stepsCount: 0,
         },
       },
       prefs,
@@ -151,12 +155,174 @@ describe('Routing Domain Layer', () => {
         path: cleanPath,
         roadQuality: {
           cyclewayRatio: 0.0,
-          bikeFriendlyRatio: 0.1,
+          quietRoadRatio: 0.1,
+          residentialRatio: 0.05,
+          bikeFriendlyRatio: 0.08,
           arterialRatio: 0.7,
+          stepsCount: 2,
         },
       },
       prefs,
     );
     expect(cyclewayRouteCost).toBeLessThan(arterialRouteCost);
+
+    // Explicit targetCyclewayRatioPct enforces shortfall penalty & isSatisfiedBy check
+    const strictCyclePrefs = RoutePreferences.create({
+      targetDistanceKm: 30,
+      targetElevationGainM: 0,
+      targetCyclewayRatioPct: 60,
+      bikeType: 'road',
+      hillPreference: 'balanced',
+      roadPreference: 'balanced',
+      isLoop: false,
+    });
+    expect(strictCyclePrefs.isSatisfiedBy(30_000, 100, 45)).toBe(false);
+    expect(strictCyclePrefs.isSatisfiedBy(30_000, 100, 65)).toBe(true);
+    expect(strictCyclePrefs.isSatisfiedBy(30_000, 100, 90)).toBe(false);
+
+    // Low target (20%) prefers route near 20% over over-shot 75% route
+    const lowCyclePrefs = RoutePreferences.create({
+      targetDistanceKm: 30,
+      targetElevationGainM: 0,
+      targetCyclewayRatioPct: 20,
+      bikeType: 'road',
+      hillPreference: 'balanced',
+      roadPreference: 'cycleway',
+      isLoop: false,
+    });
+    const nearLowCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 100,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.1,
+          quietRoadRatio: 0.15,
+          residentialRatio: 0.0,
+          bikeFriendlyRatio: 0.2,
+          arterialRatio: 0.2,
+          stepsCount: 0,
+        },
+      },
+      lowCyclePrefs,
+    );
+    const overshootCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 100,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.5,
+          quietRoadRatio: 0.4,
+          residentialRatio: 0.0,
+          bikeFriendlyRatio: 0.76,
+          arterialRatio: 0.0,
+          stepsCount: 0,
+        },
+      },
+      lowCyclePrefs,
+    );
+    expect(nearLowCost).toBeLessThan(overshootCost);
+
+    const metCost = calc.calculate(
+      {
+        distanceMeters: 31_500,
+        elevationGainMeters: 100,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.35,
+          quietRoadRatio: 0.45,
+          residentialRatio: 0.05,
+          bikeFriendlyRatio: 0.65,
+          arterialRatio: 0.05,
+          stepsCount: 0,
+        },
+      },
+      strictCyclePrefs,
+    );
+    const missedCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 100,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.05,
+          quietRoadRatio: 0.15,
+          residentialRatio: 0.15,
+          bikeFriendlyRatio: 0.19,
+          arterialRatio: 0.4,
+          stepsCount: 0,
+        },
+      },
+      strictCyclePrefs,
+    );
+    expect(metCost).toBeLessThan(missedCost);
+
+    // Steps and zig-zag sharp turns increase cost
+    const withStepsCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 300,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.6,
+          quietRoadRatio: 0.25,
+          residentialRatio: 0.05,
+          bikeFriendlyRatio: 0.78,
+          arterialRatio: 0.02,
+          stepsCount: 2,
+        },
+      },
+      prefs,
+    );
+    expect(withStepsCost).toBeGreaterThan(cyclewayRouteCost);
+  });
+
+  it('RouteSafetyPolicy penalizes high-speed car roads, tunnels, and low-visibility alleys', () => {
+    const policy = new RouteSafetyPolicy();
+    const cleanPath = Array.from({ length: 20 }, (_, i) =>
+      nagoyaStation.offsetByKm(i * 0.5, 0),
+    );
+
+    const safe = policy.evaluate(
+      {
+        cyclewayRatio: 0.4,
+        quietRoadRatio: 0.4,
+        residentialRatio: 0.1,
+        bikeFriendlyRatio: 0.69,
+        arterialRatio: 0.02,
+        highSpeedCarRoadRatio: 0.03,
+        lowVisibilityRatio: 0.05,
+        tunnelRatio: 0,
+        poorSurfaceRatio: 0.01,
+        stepsCount: 0,
+      },
+      cleanPath,
+      10_000,
+      'road',
+    );
+
+    const hazardous = policy.evaluate(
+      {
+        cyclewayRatio: 0.05,
+        quietRoadRatio: 0.1,
+        residentialRatio: 0.2,
+        bikeFriendlyRatio: 0.17,
+        arterialRatio: 0.35,
+        highSpeedCarRoadRatio: 0.4,
+        lowVisibilityRatio: 0.3,
+        tunnelRatio: 0.05,
+        poorSurfaceRatio: 0.1,
+        stepsCount: 0,
+      },
+      cleanPath,
+      10_000,
+      'road',
+    );
+
+    expect(safe.safetyScore).toBeGreaterThan(hazardous.safetyScore);
+    expect(safe.riskPenalty).toBeLessThan(hazardous.riskPenalty);
+    expect(safe.requiresSaferAlternative).toBe(false);
+    expect(hazardous.requiresSaferAlternative).toBe(true);
   });
 });

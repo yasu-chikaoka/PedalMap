@@ -9,6 +9,7 @@ describe('useRoute hook (progressive loading & cancellation)', () => {
     waypoints: [],
     targetDistance: 30,
     targetElevation: 200,
+    targetCyclewayRatio: 50,
     bikeType: 'road' as const,
     hillPreference: 'balanced' as const,
     roadPreference: 'cycleway' as const,

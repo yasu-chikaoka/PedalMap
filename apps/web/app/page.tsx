@@ -37,6 +37,9 @@ export default function Home() {
   const [targetElevation, setTargetElevation] = useState<number>(
     APP_CONFIG.ROUTES.DEFAULT_ELEVATION_M,
   );
+  const [targetCyclewayRatio, setTargetCyclewayRatio] = useState<number>(
+    APP_CONFIG.ROUTES.DEFAULT_CYCLEWAY_RATIO_PCT,
+  );
   const [bikeType, setBikeType] = useState<BikeType>(
     APP_CONFIG.ROUTES.DEFAULT_BIKE_TYPE,
   );
@@ -61,12 +64,14 @@ export default function Home() {
     error,
     generateRoute,
     cancelSearch,
+    resetRoute,
   } = useRoute({
     startPoint,
     endPoint,
     waypoints,
     targetDistance,
     targetElevation,
+    targetCyclewayRatio,
     bikeType,
     hillPreference,
     roadPreference,
@@ -89,6 +94,11 @@ export default function Home() {
     setSelectedSpot(stop);
     setPanTarget({ lat: stop.location.lat, lng: stop.location.lon });
   }, []);
+
+  const handleClearRoute = useCallback(() => {
+    resetRoute();
+    setSelectedSpot(null);
+  }, [resetRoute]);
 
   const handleAddWaypoint = useCallback(
     (stop: Stop) => {
@@ -164,6 +174,8 @@ export default function Home() {
         setTargetDistance={setTargetDistance}
         targetElevation={targetElevation}
         setTargetElevation={setTargetElevation}
+        targetCyclewayRatio={targetCyclewayRatio}
+        setTargetCyclewayRatio={setTargetCyclewayRatio}
         bikeType={bikeType}
         setBikeType={setBikeType}
         hillPreference={hillPreference}
@@ -181,6 +193,7 @@ export default function Home() {
         routeData={routeData}
         onGenerate={() => void generateRoute()}
         onCancel={cancelSearch}
+        onClear={handleClearRoute}
         onGetCurrentLocation={getCurrentLocation}
         onSpotClick={handleSpotClick}
       />

@@ -40,6 +40,7 @@ export function createRoutesRouter(
           preferences: RoutePreferences.create({
             targetDistanceKm: body.preferences.target_distance_km,
             targetElevationGainM: body.preferences.target_elevation_gain_m,
+            targetCyclewayRatioPct: body.preferences.target_cycleway_ratio_pct,
             bikeType: body.preferences.bike_type,
             hillPreference: body.preferences.hill_preference,
             roadPreference: body.preferences.road_preference,

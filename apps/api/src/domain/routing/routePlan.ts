@@ -6,12 +6,20 @@ import {
   ElevationSummary,
 } from '../elevation/elevationProfile.js';
 
+export interface RoadBreakdown {
+  readonly dedicatedCyclewayPct: number;
+  readonly quietRoadPct: number;
+  readonly arterialRoadPct: number;
+  readonly stepsCount: number;
+}
+
 export interface RouteSummary {
   readonly distance: Distance;
   readonly estimatedMovingTimeSeconds: number;
   readonly elevation: ElevationSummary;
   readonly elevationSource: ElevationSource;
   readonly cyclewayRatioPct?: number;
+  readonly roadBreakdown?: RoadBreakdown;
 }
 
 export interface AlternativeRoute {

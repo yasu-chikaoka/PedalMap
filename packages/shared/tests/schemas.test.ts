@@ -30,6 +30,7 @@ describe('Shared API contract schemas', () => {
     expect(parsed.preferences).toEqual({
       target_distance_km: 0,
       target_elevation_gain_m: 0,
+      target_cycleway_ratio_pct: 0,
       bike_type: 'road',
       hill_preference: 'balanced',
       road_preference: 'cycleway',

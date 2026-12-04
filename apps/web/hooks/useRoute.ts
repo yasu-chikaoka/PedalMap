@@ -21,6 +21,7 @@ export interface UseRouteProps {
   waypoints: Waypoint[];
   targetDistance: number;
   targetElevation: number;
+  targetCyclewayRatio: number;
   bikeType: BikeType;
   hillPreference: HillPreference;
   roadPreference: RoadPreference;
@@ -46,6 +47,7 @@ export const useRoute = ({
   waypoints,
   targetDistance,
   targetElevation,
+  targetCyclewayRatio,
   bikeType,
   hillPreference,
   roadPreference,
@@ -115,6 +117,7 @@ export const useRoute = ({
             preferences: {
               target_distance_km: targetDistance,
               target_elevation_gain_m: targetElevation,
+              target_cycleway_ratio_pct: targetCyclewayRatio,
               bike_type: bikeType,
               hill_preference: hillPreference,
               road_preference: roadPreference,
@@ -238,6 +241,7 @@ export const useRoute = ({
       waypoints,
       targetDistance,
       targetElevation,
+      targetCyclewayRatio,
       bikeType,
       hillPreference,
       roadPreference,
