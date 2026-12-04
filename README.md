@@ -3,173 +3,108 @@
 ![CI](https://github.com/yasu-chikaoka/PedalMap/actions/workflows/ci.yml/badge.svg)
 ![Security Scan](https://github.com/yasu-chikaoka/PedalMap/actions/workflows/security.yml/badge.svg)
 
-PedalMapは、サイクリスト向けのルート自動生成Webアプリケーションです。
-出発地と目的地を指定するだけで、自転車に最適化されたルートを瞬時に計算し、周辺のおすすめスポットと共に提案します。
+PedalMap は、サイクリスト向けのルート自動生成 Web アプリケーションです。
+出発地と目的地（または周回条件）を指定するだけで、バイク種別・坂道選好・目標距離・獲得標高に合わせて最適化された自転車ルートを瞬時に計算し、高精度な標高プロファイルとルート沿いのおすすめ立ち寄りスポットを提案します。
 
-## 🚀 特徴
+## 特徴
 
-*   **高速ルート計算**: C++ (OSRM) によるバックエンドで、瞬時に最適ルートを算出。
-*   **自転車特化**: 自動車用ナビとは異なる、自転車に適したルート（OSRM Bicycle Profile）を使用。
-*   **直感的なUI**: Google Maps と連携し、地名検索やルート描画をスムーズに実現。
-*   **スポット提案**: Google Places API を活用し、ルート沿いのカフェやレストランなどの休憩スポットを提案。
-*   **高低差表示**: 国土地理院（GSI）標高タイルAPIを利用し、ルートの標高プロファイルを表示。
+- **自転車特化ルーティング（Valhalla）**: バイク種別（ロード / クロス / グラベル / MTB）・坂道レベル（平坦 / 標準 / ヒルクライム）・周回ルートを動的コスト計算で最適化。
+- **瞬時レスポンス & 段階描画**: Valhalla `/height` バッチ選別＋並列候補評価によりルートを即座に表示し、確定ルートのみ国土地理院標高・周辺スポットを非同期取得。
+- **ハイブリッド高精度標高**: 探索時は Valhalla 内蔵標高（ローカル数ms）を使用し、最終確定ルートは国土地理院 DEM5A/10B（並列取得＋Redis キャッシュ＋移動平均＆ヒステリシスノイズ除去）で精密補正。
+- **DDD × 疎結合アーキテクチャ**: Routing / Elevation / Spot Discovery の 3 コンテキストを純粋な Domain 層と Port/Adapter で分離。スポット検索はデフォルト **Mock モード**（無課金）で動作し、本番時は環境変数切替だけで **Google Places API (New)** に透過移行可能。
 
-## 🛠️ 技術スタック
+## 技術スタック
 
 | Category | Technology |
 | :--- | :--- |
-| **Frontend** | Next.js (TypeScript), Tailwind CSS, Google Maps API |
-| **Backend** | C++20, Drogon (Web Framework), OSRM (Routing Engine) |
-| **Data** | OpenStreetMap (OSM), 国土地理院 標高タイル |
-| **Environment** | Docker, Docker Compose |
+| **Monorepo** | TypeScript, npm workspaces (`packages/shared`, `apps/api`, `apps/web`), Zod |
+| **Frontend (`apps/web`)** | Next.js 16 (React 19), Tailwind CSS v4, Google Maps API |
+| **Backend (`apps/api`)** | Node.js 20, TypeScript, Hono, DDD / Hexagonal Architecture |
+| **Routing Engine** | Valhalla (`ghcr.io/gis-ops/docker-valhalla/valhalla`) + OSM + Skadi 標高 |
+| **Elevation / Spots** | 国土地理院 標高タイル (DEM5A/10B), Mock Adapter / Google Places API (New) |
+| **Cache / Infra** | Redis 7, Docker, Docker Compose |
 
-## 🏁 始め方 (Getting Started)
+## 始め方 (Getting Started)
 
 ### 前提条件
 
-*   Docker & Docker Compose がインストールされていること。
-*   Google Maps API Key (Maps JavaScript API, Places API) が取得済みであること。
+- Docker & Docker Compose
+- （ローカル直接実行する場合）Node.js 20 以上
 
-### 1. リポジトリのクローン
-
-```bash
-git clone git@github.com:yasu-chikaoka/PedalMap.git
-cd PedalMap
-```
-
-### 2. 環境変数の設定
-
-フロントエンドおよびバックエンド用の環境変数ファイルを作成し、Google Maps APIキーを設定します。
+### 1. 環境変数の設定
 
 ```bash
-# プロジェクトルートで実行
-touch .env
+cp .env.example .env
 ```
 
-`.env` の内容 (プロジェクトルート):
+- 初期状態では `SPOT_PROVIDER_MODE=mock`（Google Places API 課金ゼロ）になっています。
+- 地図描画・地名補完を有効にする場合は `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` を設定してください。
+- 本番環境で実スポット検索を有効化する場合は `SPOT_PROVIDER_MODE=google` と `GOOGLE_PLACES_API_KEY`（Places API New 有効化済み）を設定してください。
 
-```env
-GOOGLE_PLACES_API_KEY=あなたのAPIキーをここに貼り付け
-NEXT_PUBLIC_API_ENDPOINT=http://localhost:8080/api/v1
-```
-
-※ フロントエンドの `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` は `docker-compose.yml` 内で `GOOGLE_PLACES_API_KEY` から自動的に引き継がれます。
-
-### 3. OSRMデータの準備（初回のみ）
-
-※リポジトリには地図データ（数百MB）は含まれていません。初回起動時にダウンロードと前処理が必要です。現在は中部地方のデータを対象としています。
+### 2. 起動（Docker Compose）
 
 ```bash
-# 地図データのダウンロードと前処理を行うためのディレクトリ作成
-mkdir -p osrm-data
+docker compose up -d
+```
 
-# コンテナ起動（ビルド含む）
-sudo docker compose up -d
+- 初回起動時、`valhalla` コンテナがデフォルトで中部地方 OSM（`chubu-latest.osm.pbf`）と標高タイルを `valhalla-data/` へ自動ビルドします（数分〜10分程度。2 回目以降は永続化タイルから即起動）。
+- 日本全国を対象にする場合は `.env` の `VALHALLA_TILE_URL` を `https://download.geofabrik.de/asia/japan-latest.osm.pbf` に変更して再ビルドしてください。
 
-# バックエンドコンテナ内で地図データをダウンロード＆処理
-# (注意: 数分〜十数分かかります)
-sudo docker compose exec backend bash -c "
-  curl -L -o /data/chubu-latest.osm.pbf http://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf && \
-  osrm-extract -p /usr/local/share/osrm/profiles/bicycle.lua /data/chubu-latest.osm.pbf && \
-  osrm-partition /data/chubu-latest.osrm && \
-  osrm-customize /data/chubu-latest.osrm
+### 3. アクセス
+
+- **Web UI**: [http://localhost:3000](http://localhost:3000)
+- **API Health**: [http://localhost:8080/api/v1/health](http://localhost:8080/api/v1/health)
+
+## ディレクトリ構成
+
+```text
+.
+├── packages/
+│   └── shared/                 # 共有 Zod スキーマ & API DTO 型定義
+├── apps/
+│   ├── api/                    # TypeScript + Hono バックエンド (DDD / Ports & Adapters)
+│   │   ├── src/
+│   │   │   ├── domain/         # 純粋 TypeScript (Routing / Elevation / Spot コンテキスト)
+│   │   │   ├── application/    # Use Cases
+│   │   │   ├── infrastructure/ # Valhalla / 国土地理院 / Mock & Google Places New / Redis
+│   │   │   ├── presentation/   # Hono HTTP ルータ & DTO マッパー
+│   │   │   └── composition/    # Composition Root (DI)
+│   │   └── tests/              # Vitest 単体・統合テスト
+│   └── web/                    # Next.js フロントエンド
+│       ├── lib/api/            # API クライアント抽象 (IRouteApiClient)
+│       ├── hooks/              # 段階描画 & AbortController 管理フック
+│       ├── components/         # ControlPanel, ElevationChart, MapContainer 等
+│       └── app/                # App Router
+├── valhalla-data/              # Valhalla 地図・標高タイル (Git 除外)
+└── docker-compose.yml
+```
+
+## テスト・静的解析の実行
+
+Node.js 20 環境または Docker コンテナから実行できます。
+
+```bash
+# Node.js 20 ローカル環境
+npm ci
+npm run build --workspace=@pedalmap/shared
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build
+
+# Docker 経由で一括実行する場合
+docker run --rm -v "$(pwd):/workspace" -w /workspace node:20-alpine sh -c "
+  npm install &&
+  npm run build --workspace=@pedalmap/shared &&
+  npm run typecheck &&
+  npm run lint &&
+  npm run format:check &&
+  npm test &&
+  npm run build
 "
 ```
 
-### 4. アプリケーションの起動
+## ライセンス (License)
 
-データ準備完了後、バックエンドサーバーをビルドして起動します。
-
-```bash
-# バックエンドのビルドと実行
-sudo docker compose exec backend bash -c "mkdir -p build && cd build && cmake .. && make -j$(nproc) && ./cycling_backend"
-```
-
-フロントエンドは `docker compose up` 時に開発サーバーが自動的に起動します。
-ブラウザで [http://localhost:3000](http://localhost:3000) にアクセスしてください。
-
-### 5. アクセス
-
-ブラウザで以下のURLにアクセスしてください。
-
-[http://localhost:3000](http://localhost:3000)
-
-## 📁 ディレクトリ構成
-
-```
-.
-├── backend/            # C++ Backend Project
-│   ├── controllers/    # API Controllers
-│   ├── services/       # Business Logic
-│   │   └── elevation/  # Elevation Data Services (GSI)
-│   ├── utils/          # Common Utilities
-│   ├── CMakeLists.txt  # Build Config
-│   └── main.cc         # Entry Point
-├── frontend/           # Next.js Frontend Project
-│   ├── app/            # App Router Pages
-│   ├── components/     # React Components
-│   └── hooks/          # Custom Hooks
-├── osrm-data/          # Map Data (Git Ignored)
-└── docker-compose.yml  # Container Orchestration
-```
-
-## 🤝 開発協力 (Acknowledgements)
-
-このプロジェクトは、AIコーディングアシスタント **Roo Code** および GoogleのLLM **Gemini** の支援を受けて設計・実装されました。
-
-*   **Roo Code**: アーキテクチャ設計、コード生成、デバッグ支援
-*   **Google Gemini**: 技術的な意思決定支援、ドキュメント作成
-
-## 📜 ライセンス (License)
-
-### 本アプリケーションのライセンス
-MIT License
-
-### 使用しているオープンソースライセンス
-本プロジェクトでは、以下のオープンソースソフトウェアおよびデータを使用しています。
-
-*   **OpenStreetMap Data**: © OpenStreetMap contributors (ODbL License)
-*   **国土地理院 標高タイル**: 国土地理院の利用規約に従って使用
-*   **Project-OSRM**: BSD 2-Clause License
-*   **Drogon**: MIT License
-*   **Next.js / React**: MIT License
-*   **Lucide React**: ISC License
-
-### Google Maps Platform
-本アプリケーションは Google Maps Platform の API を使用しています。利用に際しては Google Maps Platform の利用規約に従ってください。
-
-## 🧪 CI/CD & Testing
-
-このプロジェクトでは、品質保証のために GitHub Actions を使用して以下のチェックを自動化しています。
-
-### CI Workflow (`ci.yml`)
-Push および Pull Request 時に実行されます。
-
-*   **Frontend**:
-    *   Lint (`eslint`)
-    *   Format Check (`prettier`)
-    *   Unit Test (`jest`)
-    *   Build Check (`next build`)
-*   **Backend**:
-    *   Unit Test (`gtest`) - 外部依存を排除したロジックテスト
-    *   Format Check (`clang-format`)
-
-### Security Workflow (`security.yml`)
-*   **CodeQL**: コードの脆弱性解析（静的解析）
-*   **Trivy**: ファイルシステムの脆弱性スキャン
-
-### ローカルでのテスト実行方法
-
-**Frontend**:
-```bash
-# フロントエンドコンテナで実行
-docker compose run --rm frontend npm test
-docker compose run --rm frontend npm run lint
-```
-
-**Backend (Unit Test)**:
-ローカル開発環境（コンテナ内）で実行する場合：
-```bash
-# テストのビルドと実行
-docker compose run --rm backend bash -c "mkdir -p build && cd build && cmake -DBUILD_TESTS_ONLY=ON .. && make && ctest --output-on-failure"
-```
+MIT License（使用 OSS / データ: OpenStreetMap ODbL、Valhalla MIT、国土地理院 標高タイル、Next.js / React / Hono / Zod MIT）

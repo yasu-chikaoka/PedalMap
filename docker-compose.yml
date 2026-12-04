@@ -1,50 +1,85 @@
 services:
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: dev
-    container_name: cycling-backend
-    volumes:
-      - ./backend:/app
-      - ./osrm-data:/data
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: pedalmap-valhalla
     ports:
-      - "8080:8080"
-    working_dir: /app
-    # 開発中はコンテナを常駐させるため、tty: true で起動維持させる。
-    tty: true
-    command: /bin/bash
-    environment:
-      - OSRM_DATA_PATH=/data/chubu-latest.osrm
-      - GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY}
-
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      target: deps
-    container_name: cycling-frontend
+      - '8002:8002'
     volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - /app/.next
-    ports:
-      - "3000:3000"
-    working_dir: /app
-    tty: true
-    command: npm run dev
+      - ./valhalla-data:/custom_files
     environment:
-      - NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${GOOGLE_PLACES_API_KEY}
-      - NEXT_PUBLIC_API_ENDPOINT=${NEXT_PUBLIC_API_ENDPOINT}
+      - tile_urls=${VALHALLA_TILE_URL:-https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf}
+      - build_elevation=True
+      - build_admins=False
+      - build_time_zones=False
+      - use_tiles_ignore_pbf=True
+      - serve_tiles=True
+      - server_threads=4
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: cycling-redis
+    container_name: pedalmap-redis
     ports:
-      - "6379:6379"
+      - '6379:6379'
     command: redis-server --save 60 1 --loglevel warning --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    container_name: pedalmap-api
+    ports:
+      - '8080:8080'
+    volumes:
+      - .:/app
+      - /app/node_modules
+    working_dir: /app
+    command: npm run dev:api
+    environment:
+      - PORT=8080
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
+      - VALHALLA_URL=http://valhalla:8002
+      - REDIS_URL=redis://redis:6379
+      - SPOT_PROVIDER_MODE=${SPOT_PROVIDER_MODE:-mock}
+      - GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: dev
+    container_name: pedalmap-web
+    ports:
+      - '3000:3000'
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/apps/web/.next
+    working_dir: /app
+    command: npm run dev:web
+    environment:
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+      - NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
+    depends_on:
+      - api
+    restart: unless-stopped
 
 volumes:
   redis-data:

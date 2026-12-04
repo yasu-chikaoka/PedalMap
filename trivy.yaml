@@ -1,7 +1,9 @@
 skip-dirs:
-  - ".vscode"
-  - ".git"
-  - "node_modules"
-  - "backend/build"
-  - "frontend/.next"
-  - "frontend/out"
+  - '.vscode'
+  - '.git'
+  - 'node_modules'
+  - 'apps/web/.next'
+  - 'apps/web/out'
+  - 'apps/api/dist'
+  - 'packages/shared/dist'
+  - 'valhalla-data'
