@@ -1,16 +1,20 @@
 import { Coordinate } from '../shared/coordinate.js';
 import { RoutePreferences } from './routePreferences.js';
+import { RoadQualityMetrics } from './routingEnginePort.js';
 
 export interface RouteEvaluationMetrics {
   readonly distanceMeters: number;
   readonly elevationGainMeters: number;
   readonly path: readonly Coordinate[];
+  readonly roadQuality?: RoadQualityMetrics | null;
 }
 
 export class RouteCostCalculator {
   private static readonly WEIGHT_DISTANCE = 1.0;
   private static readonly WEIGHT_ELEVATION = 1.4;
   private static readonly WEIGHT_BACKTRACK = 0.6;
+  private static readonly WEIGHT_CYCLEWAY_BONUS = 0.55;
+  private static readonly WEIGHT_ARTERIAL_PENALTY = 0.45;
 
   calculate(
     metrics: RouteEvaluationMetrics,
@@ -36,6 +40,17 @@ export class RouteCostCalculator {
 
     const backtrackRatio = this.estimateBacktrackRatio(metrics.path);
     cost += RouteCostCalculator.WEIGHT_BACKTRACK * backtrackRatio;
+
+    if (metrics.roadQuality && preferences.roadPreference === 'cycleway') {
+      // Reward dedicated cycleways/bike lanes/quiet roads and penalize busy arterials
+      const qualityScore =
+        metrics.roadQuality.cyclewayRatio * 0.7 +
+        metrics.roadQuality.bikeFriendlyRatio * 0.3;
+      cost -= RouteCostCalculator.WEIGHT_CYCLEWAY_BONUS * qualityScore;
+      cost +=
+        RouteCostCalculator.WEIGHT_ARTERIAL_PENALTY *
+        metrics.roadQuality.arterialRatio;
+    }
 
     return cost;
   }

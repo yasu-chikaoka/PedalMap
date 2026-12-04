@@ -11,6 +11,7 @@ export interface RouteSummary {
   readonly estimatedMovingTimeSeconds: number;
   readonly elevation: ElevationSummary;
   readonly elevationSource: ElevationSource;
+  readonly cyclewayRatioPct?: number;
 }
 
 export interface AlternativeRoute {

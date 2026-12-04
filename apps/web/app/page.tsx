@@ -11,6 +11,7 @@ import type {
   BikeType,
   HillPreference,
   Location,
+  RoadPreference,
   SpotCategory,
   Stop,
   Waypoint,
@@ -42,14 +43,15 @@ export default function Home() {
   const [hillPreference, setHillPreference] = useState<HillPreference>(
     APP_CONFIG.ROUTES.DEFAULT_HILL_PREFERENCE,
   );
+  const [roadPreference, setRoadPreference] = useState<RoadPreference>(
+    APP_CONFIG.ROUTES.DEFAULT_ROAD_PREFERENCE,
+  );
   const [isLoop, setIsLoop] = useState<boolean>(false);
   const [spotCategories, setSpotCategories] = useState<SpotCategory[]>(
     APP_CONFIG.ROUTES.DEFAULT_SPOT_CATEGORIES,
   );
   const [selectedSpot, setSelectedSpot] = useState<Stop | null>(null);
-  const [mapCenter, setMapCenter] = useState<Location>(
-    APP_CONFIG.DEFAULT_MAP_CENTER,
-  );
+  const [panTarget, setPanTarget] = useState<Location | null>(null);
 
   const {
     routeData,
@@ -67,6 +69,7 @@ export default function Home() {
     targetElevation,
     bikeType,
     hillPreference,
+    roadPreference,
     isLoop,
     spotCategories,
   });
@@ -75,7 +78,7 @@ export default function Home() {
     (updater: React.SetStateAction<Location>) => {
       setStartPoint((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
-        setMapCenter(next);
+        setPanTarget({ lat: next.lat, lng: next.lng });
         return next;
       });
     },
@@ -84,7 +87,7 @@ export default function Home() {
 
   const handleSpotClick = useCallback((stop: Stop) => {
     setSelectedSpot(stop);
-    setMapCenter({ lat: stop.location.lat, lng: stop.location.lon });
+    setPanTarget({ lat: stop.location.lat, lng: stop.location.lon });
   }, []);
 
   const handleAddWaypoint = useCallback(
@@ -165,6 +168,8 @@ export default function Home() {
         setBikeType={setBikeType}
         hillPreference={hillPreference}
         setHillPreference={setHillPreference}
+        roadPreference={roadPreference}
+        setRoadPreference={setRoadPreference}
         isLoop={isLoop}
         setIsLoop={setIsLoop}
         spotCategories={spotCategories}
@@ -182,8 +187,7 @@ export default function Home() {
       <div className="flex-1 h-full relative">
         <MapContainer
           hasApiKey={hasApiKey}
-          mapCenter={mapCenter}
-          setMapCenter={setMapCenter}
+          panTarget={panTarget}
           routeData={routeData}
           selectedSpot={selectedSpot}
           setSelectedSpot={setSelectedSpot}

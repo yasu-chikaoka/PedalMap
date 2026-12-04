@@ -1,11 +1,13 @@
 import {
   IRoutingEnginePort,
   RawRouteResult,
+  RoadQualityMetrics,
   RoutingQuery,
 } from '../../domain/routing/routingEnginePort.js';
 import {
   BikeType,
   HillPreference,
+  RoadPreference,
 } from '../../domain/routing/routePreferences.js';
 import { Coordinate } from '../../domain/shared/coordinate.js';
 import { ExternalServiceError } from '../../domain/shared/errors.js';
@@ -36,6 +38,18 @@ interface ValhallaHeightResponse {
   height?: Array<number | null>;
 }
 
+interface ValhallaTraceEdge {
+  use?: string;
+  cycle_lane?: string;
+  bicycle_network?: number;
+  length?: number;
+  road_class?: string;
+}
+
+interface ValhallaTraceResponse {
+  edges?: ValhallaTraceEdge[];
+}
+
 const BIKE_COSTING_PRESETS: Record<
   BikeType,
   { bicycle_type: string; avoid_bad_surfaces: number; cycling_speed: number }
@@ -60,6 +74,15 @@ const HILL_USE_FACTORS: Record<HillPreference, number> = {
   hilly: 1.0,
 };
 
+const ROAD_PREFERENCE_PRESETS: Record<
+  RoadPreference,
+  { use_roads: number; use_living_streets: number }
+> = {
+  cycleway: { use_roads: 0.05, use_living_streets: 0.7 },
+  balanced: { use_roads: 0.25, use_living_streets: 0.5 },
+  direct: { use_roads: 0.8, use_living_streets: 0.2 },
+};
+
 export class ValhallaRoutingAdapter implements IRoutingEnginePort {
   private readonly baseUrl: string;
 
@@ -77,6 +100,8 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
   ): Promise<RawRouteResult[]> {
     const bikePreset = BIKE_COSTING_PRESETS[query.bikeType];
     const useHills = HILL_USE_FACTORS[query.hillPreference];
+    const roadPreset =
+      ROAD_PREFERENCE_PRESETS[query.roadPreference ?? 'cycleway'];
 
     const locations = [
       { lat: query.start.lat, lon: query.start.lon, type: 'break' },
@@ -94,8 +119,8 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
       costing_options: {
         bicycle: {
           ...bikePreset,
+          ...roadPreset,
           use_hills: useHills,
-          use_roads: 0.3,
         },
       },
       units: 'kilometers',
@@ -155,6 +180,84 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
     return response.height.map((h) =>
       typeof h === 'number' && Number.isFinite(h) ? h : null,
     );
+  }
+
+  async analyzeRoadQuality(
+    polyline: EncodedPolyline,
+    signal?: AbortSignal,
+  ): Promise<RoadQualityMetrics | null> {
+    try {
+      const response = await this.requestJson<ValhallaTraceResponse>(
+        '/trace_attributes',
+        {
+          encoded_polyline: polyline.value,
+          costing: 'bicycle',
+          shape_match: 'edge_walk',
+          filters: {
+            attributes: [
+              'edge.use',
+              'edge.cycle_lane',
+              'edge.bicycle_network',
+              'edge.length',
+              'edge.road_class',
+            ],
+            action: 'include',
+          },
+        },
+        signal,
+      );
+
+      const edges = response.edges ?? [];
+      if (edges.length === 0) {
+        return null;
+      }
+
+      let totalKm = 0;
+      let cyclewayKm = 0;
+      let bikeFriendlyKm = 0;
+      let arterialKm = 0;
+
+      for (const edge of edges) {
+        const len = edge.length ?? 0;
+        if (len <= 0) continue;
+        totalKm += len;
+
+        const isDedicatedCycle =
+          edge.use === 'cycleway' ||
+          edge.use === 'path' ||
+          edge.use === 'bridleway' ||
+          (edge.cycle_lane !== undefined && edge.cycle_lane !== 'none') ||
+          (edge.bicycle_network !== undefined && edge.bicycle_network > 0);
+
+        const isQuietRoad =
+          isDedicatedCycle ||
+          edge.use === 'living_street' ||
+          edge.road_class === 'residential' ||
+          edge.road_class === 'unclassified' ||
+          edge.road_class === 'service_other';
+
+        const isArterial =
+          edge.road_class === 'primary' ||
+          edge.road_class === 'trunk' ||
+          edge.road_class === 'motorway';
+
+        if (isDedicatedCycle) cyclewayKm += len;
+        if (isQuietRoad) bikeFriendlyKm += len;
+        if (isArterial) arterialKm += len;
+      }
+
+      if (totalKm <= 0) {
+        return null;
+      }
+
+      return {
+        cyclewayRatio: Math.min(1, cyclewayKm / totalKm),
+        bikeFriendlyRatio: Math.min(1, bikeFriendlyKm / totalKm),
+        arterialRatio: Math.min(1, arterialKm / totalKm),
+      };
+    } catch {
+      return null;
+    }
   }
 
   async checkHealth(signal?: AbortSignal): Promise<boolean> {

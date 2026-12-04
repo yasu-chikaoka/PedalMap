@@ -9,6 +9,7 @@ import type {
   BikeType,
   HillPreference,
   Location,
+  RoadPreference,
   RouteViewModel,
   SpotCategory,
   Waypoint,
@@ -22,6 +23,7 @@ export interface UseRouteProps {
   targetElevation: number;
   bikeType: BikeType;
   hillPreference: HillPreference;
+  roadPreference: RoadPreference;
   isLoop: boolean;
   spotCategories: SpotCategory[];
   apiClient?: IRouteApiClient;
@@ -46,6 +48,7 @@ export const useRoute = ({
   targetElevation,
   bikeType,
   hillPreference,
+  roadPreference,
   isLoop,
   spotCategories,
   apiClient = defaultRouteApiClient,
@@ -114,6 +117,7 @@ export const useRoute = ({
               target_elevation_gain_m: targetElevation,
               bike_type: bikeType,
               hill_preference: hillPreference,
+              road_preference: roadPreference,
               loop: isLoop,
             },
           },
@@ -236,6 +240,7 @@ export const useRoute = ({
       targetElevation,
       bikeType,
       hillPreference,
+      roadPreference,
       isLoop,
       spotCategories,
       apiClient,

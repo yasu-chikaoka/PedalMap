@@ -1,16 +1,30 @@
 'use client';
 
-import { InfoWindow, Map, Marker } from '@vis.gl/react-google-maps';
+import { InfoWindow, Map, Marker, useMap } from '@vis.gl/react-google-maps';
 import { MapPin, Plus } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { RoutePolyline } from '@/components/RoutePolyline';
 import { APP_CONFIG, UI_TEXT } from '@/config/constants';
 import type { Location, RouteViewModel, Stop } from '@/types';
 
+interface MapCameraControllerProps {
+  panTarget: Location | null;
+}
+
+const MapCameraController = ({ panTarget }: MapCameraControllerProps) => {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map || !panTarget) return;
+    map.panTo({ lat: panTarget.lat, lng: panTarget.lng });
+  }, [map, panTarget]);
+
+  return null;
+};
+
 interface MapContainerProps {
   hasApiKey: boolean;
-  mapCenter: Location;
-  setMapCenter: (loc: Location) => void;
+  panTarget: Location | null;
   routeData: RouteViewModel | null;
   selectedSpot: Stop | null;
   setSelectedSpot: (stop: Stop | null) => void;
@@ -21,8 +35,7 @@ interface MapContainerProps {
 export const MapContainer = memo(
   ({
     hasApiKey,
-    mapCenter,
-    setMapCenter,
+    panTarget,
     routeData,
     selectedSpot,
     setSelectedSpot,
@@ -52,18 +65,12 @@ export const MapContainer = memo(
       <div className="w-full h-full bg-gray-100 relative">
         <Map
           className="w-full h-full"
-          defaultCenter={mapCenter}
-          center={mapCenter}
+          defaultCenter={APP_CONFIG.DEFAULT_MAP_CENTER}
           defaultZoom={APP_CONFIG.GOOGLE_MAPS.DEFAULT_ZOOM}
-          onIdle={(ev) => {
-            const center = ev.map.getCenter();
-            if (center) {
-              setMapCenter({ lat: center.lat(), lng: center.lng() });
-            }
-          }}
           gestureHandling={'greedy'}
           disableDefaultUI={true}
         >
+          <MapCameraController panTarget={panTarget} />
           {routeData?.geometry && (
             <RoutePolyline encodedGeometry={routeData.geometry} />
           )}

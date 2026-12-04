@@ -130,5 +130,33 @@ describe('Routing Domain Layer', () => {
     );
 
     expect(goodCost).toBeLessThan(badCost);
+
+    const cyclewayRouteCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 300,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.6,
+          bikeFriendlyRatio: 0.85,
+          arterialRatio: 0.02,
+        },
+      },
+      prefs,
+    );
+    const arterialRouteCost = calc.calculate(
+      {
+        distanceMeters: 30_000,
+        elevationGainMeters: 300,
+        path: cleanPath,
+        roadQuality: {
+          cyclewayRatio: 0.0,
+          bikeFriendlyRatio: 0.1,
+          arterialRatio: 0.7,
+        },
+      },
+      prefs,
+    );
+    expect(cyclewayRouteCost).toBeLessThan(arterialRouteCost);
   });
 });

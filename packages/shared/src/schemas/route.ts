@@ -8,11 +8,15 @@ export type BikeTypeDto = z.infer<typeof BikeTypeSchema>;
 export const HillPreferenceSchema = z.enum(['flat', 'balanced', 'hilly']);
 export type HillPreferenceDto = z.infer<typeof HillPreferenceSchema>;
 
+export const RoadPreferenceSchema = z.enum(['cycleway', 'balanced', 'direct']);
+export type RoadPreferenceDto = z.infer<typeof RoadPreferenceSchema>;
+
 export const RoutePreferencesDtoSchema = z.object({
   target_distance_km: z.number().min(0).max(300).default(0),
   target_elevation_gain_m: z.number().min(0).max(6000).default(0),
   bike_type: BikeTypeSchema.default('road'),
   hill_preference: HillPreferenceSchema.default('balanced'),
+  road_preference: RoadPreferenceSchema.default('cycleway'),
   loop: z.boolean().default(false),
 });
 
@@ -35,6 +39,7 @@ export const RouteSummaryDtoSchema = z.object({
   max_elevation_m: z.number().finite(),
   min_elevation_m: z.number().finite(),
   elevation_source: ElevationSourceSchema,
+  cycleway_ratio_pct: z.number().min(0).max(100).optional(),
 });
 
 export type RouteSummaryDto = z.infer<typeof RouteSummaryDtoSchema>;

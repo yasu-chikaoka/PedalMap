@@ -2,12 +2,14 @@ import { ValidationDomainError } from '../shared/errors.js';
 
 export type BikeType = 'road' | 'hybrid' | 'cross' | 'mountain';
 export type HillPreference = 'flat' | 'balanced' | 'hilly';
+export type RoadPreference = 'cycleway' | 'balanced' | 'direct';
 
 export interface RoutePreferencesProps {
   targetDistanceKm: number;
   targetElevationGainM: number;
   bikeType: BikeType;
   hillPreference: HillPreference;
+  roadPreference?: RoadPreference;
   isLoop: boolean;
 }
 
@@ -17,6 +19,7 @@ export class RoutePreferences {
     public readonly targetElevationGainM: number,
     public readonly bikeType: BikeType,
     public readonly hillPreference: HillPreference,
+    public readonly roadPreference: RoadPreference,
     public readonly isLoop: boolean,
   ) {}
 
@@ -44,6 +47,7 @@ export class RoutePreferences {
       props.targetElevationGainM,
       props.bikeType,
       props.hillPreference,
+      props.roadPreference ?? 'cycleway',
       props.isLoop,
     );
   }

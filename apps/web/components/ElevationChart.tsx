@@ -72,13 +72,14 @@ export const ElevationChart = ({ profile }: ElevationChartProps) => {
           {hovered ? (
             <span className="font-mono text-blue-700 font-semibold">
               {(hovered.raw.distance_m / 1000).toFixed(1)} km /{' '}
-              {hovered.raw.elevation_m.toFixed(0)} m (
+              {Math.round(hovered.raw.elevation_m) || 0} m (
               {hovered.raw.grade_pct > 0 ? '+' : ''}
               {hovered.raw.grade_pct}%)
             </span>
           ) : (
             <span className="font-mono">
-              {chart.minElev.toFixed(0)}m 〜 {chart.maxElev.toFixed(0)}m
+              {Math.round(chart.minElev) || 0}m 〜{' '}
+              {Math.round(chart.maxElev) || 0}m
             </span>
           )}
         </span>

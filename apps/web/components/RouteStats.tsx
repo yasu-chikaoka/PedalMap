@@ -33,22 +33,29 @@ export const RouteStats = ({
 }: RouteStatsProps) => {
   return (
     <div className="p-4 bg-green-50 border border-green-200 rounded-lg space-y-3">
-      <div className="flex items-center justify-between border-b border-green-200 pb-2">
+      <div className="flex items-center justify-between gap-2 border-b border-green-200 pb-2">
         <h3 className="font-bold text-green-800">
           {UI_TEXT.TITLES.ROUTE_RESULT}
         </h3>
-        <span className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-800 flex items-center gap-1">
-          {elevationLoading ? (
-            <>
-              <Loader2 size={11} className="animate-spin" /> 標高精密化中
-            </>
-          ) : (
-            <>
-              <Mountain size={11} />
-              {ELEVATION_SOURCE_LABELS[routeData.summary.elevation_source]}
-            </>
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          {routeData.summary.cycleway_ratio_pct !== undefined && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 font-medium">
+              自転車快適道 {routeData.summary.cycleway_ratio_pct}%
+            </span>
           )}
-        </span>
+          <span className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-800 flex items-center gap-1">
+            {elevationLoading ? (
+              <>
+                <Loader2 size={11} className="animate-spin" /> 標高精密化中
+              </>
+            ) : (
+              <>
+                <Mountain size={11} />
+                {ELEVATION_SOURCE_LABELS[routeData.summary.elevation_source]}
+              </>
+            )}
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

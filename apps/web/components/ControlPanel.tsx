@@ -16,6 +16,7 @@ import {
   APP_CONFIG,
   BIKE_TYPE_OPTIONS,
   HILL_PREFERENCE_OPTIONS,
+  ROAD_PREFERENCE_OPTIONS,
   SPOT_CATEGORY_OPTIONS,
   UI_TEXT,
 } from '@/config/constants';
@@ -23,6 +24,7 @@ import type {
   BikeType,
   HillPreference,
   Location,
+  RoadPreference,
   RouteViewModel,
   SpotCategory,
   Stop,
@@ -48,6 +50,8 @@ interface ControlPanelProps {
   setBikeType: (type: BikeType) => void;
   hillPreference: HillPreference;
   setHillPreference: (pref: HillPreference) => void;
+  roadPreference: RoadPreference;
+  setRoadPreference: (pref: RoadPreference) => void;
   isLoop: boolean;
   setIsLoop: (loop: boolean) => void;
   spotCategories: SpotCategory[];
@@ -82,6 +86,8 @@ export const ControlPanel = ({
   setBikeType,
   hillPreference,
   setHillPreference,
+  roadPreference,
+  setRoadPreference,
   isLoop,
   setIsLoop,
   spotCategories,
@@ -315,6 +321,29 @@ export const ControlPanel = ({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="road-preference"
+              className="block text-xs font-medium text-gray-700 mb-1"
+            >
+              {UI_TEXT.LABELS.ROAD_PREFERENCE}
+            </label>
+            <select
+              id="road-preference"
+              value={roadPreference}
+              onChange={(e) =>
+                setRoadPreference(e.target.value as RoadPreference)
+              }
+              className="w-full p-2 border border-gray-300 rounded text-sm text-gray-900 bg-white"
+            >
+              {ROAD_PREFERENCE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

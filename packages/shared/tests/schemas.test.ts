@@ -32,6 +32,7 @@ describe('Shared API contract schemas', () => {
       target_elevation_gain_m: 0,
       bike_type: 'road',
       hill_preference: 'balanced',
+      road_preference: 'cycleway',
       loop: false,
     });
   });

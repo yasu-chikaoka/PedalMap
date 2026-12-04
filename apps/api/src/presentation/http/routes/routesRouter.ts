@@ -42,6 +42,7 @@ export function createRoutesRouter(
             targetElevationGainM: body.preferences.target_elevation_gain_m,
             bikeType: body.preferences.bike_type,
             hillPreference: body.preferences.hill_preference,
+            roadPreference: body.preferences.road_preference,
             isLoop: body.preferences.loop,
           }),
         },

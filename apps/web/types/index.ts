@@ -5,6 +5,7 @@ import type {
   ElevationSourceDto,
   GenerateRouteResponse,
   HillPreferenceDto,
+  RoadPreferenceDto,
   RouteSummaryDto,
   SpotCategoryDto,
   SpotsAlongRouteResponse,
@@ -13,6 +14,7 @@ import type {
 
 export type BikeType = BikeTypeDto;
 export type HillPreference = HillPreferenceDto;
+export type RoadPreference = RoadPreferenceDto;
 export type SpotCategory = SpotCategoryDto;
 export type ElevationSource = ElevationSourceDto;
 export type ElevationPoint = ElevationPointDto;

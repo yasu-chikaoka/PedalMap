@@ -21,6 +21,9 @@ function mapRouteSummary(summary: RouteSummary): RouteSummaryDto {
     max_elevation_m: summary.elevation.maxElevationM,
     min_elevation_m: summary.elevation.minElevationM,
     elevation_source: summary.elevationSource,
+    ...(summary.cyclewayRatioPct !== undefined
+      ? { cycleway_ratio_pct: summary.cyclewayRatioPct }
+      : {}),
   };
 }
 

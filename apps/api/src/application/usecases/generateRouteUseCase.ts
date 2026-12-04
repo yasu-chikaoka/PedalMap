@@ -14,6 +14,7 @@ import { RoutePreferences } from '../../domain/routing/routePreferences.js';
 import {
   IRoutingEnginePort,
   RawRouteResult,
+  RoadQualityMetrics,
 } from '../../domain/routing/routingEnginePort.js';
 import { Coordinate } from '../../domain/shared/coordinate.js';
 import { Distance } from '../../domain/shared/distance.js';
@@ -31,6 +32,7 @@ interface EvaluatedRoute {
   readonly profile: ElevationProfile;
   readonly cost: number;
   readonly path: readonly Coordinate[];
+  readonly roadQuality: RoadQualityMetrics | null;
 }
 
 export class GenerateRouteUseCase {
@@ -66,6 +68,7 @@ export class GenerateRouteUseCase {
           waypoints: command.waypoints,
           bikeType: command.preferences.bikeType,
           hillPreference: command.preferences.hillPreference,
+          roadPreference: command.preferences.roadPreference,
           alternates: 2,
         },
         signal,
@@ -132,6 +135,7 @@ export class GenerateRouteUseCase {
             waypoints: probe.waypoints,
             bikeType: command.preferences.bikeType,
             hillPreference: command.preferences.hillPreference,
+            roadPreference: command.preferences.roadPreference,
             alternates: 0,
           },
           signal,
@@ -173,9 +177,16 @@ export class GenerateRouteUseCase {
         const coords = resampled.map((r) => r.coordinate);
         const distances = resampled.map((r) => r.distanceFromStartM);
 
-        const rawHeights = await this.routingEngine
-          .sampleHeights(coords, signal)
-          .catch(() => coords.map(() => 0));
+        const [rawHeights, roadQuality] = await Promise.all([
+          this.routingEngine
+            .sampleHeights(coords, signal)
+            .catch(() => coords.map(() => 0)),
+          this.routingEngine.analyzeRoadQuality
+            ? this.routingEngine
+                .analyzeRoadQuality(raw.polyline, signal)
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
 
         const cleanHeights = this.fillMissingHeights(rawHeights);
         const profile = ElevationProfile.fromRawSamples(
@@ -190,11 +201,12 @@ export class GenerateRouteUseCase {
             distanceMeters: raw.distanceMeters,
             elevationGainMeters: profile.summary.totalElevationGainM,
             path: coords,
+            roadQuality,
           },
           preferences,
         );
 
-        return { raw, profile, cost, path: coords };
+        return { raw, profile, cost, path: coords, roadQuality };
       }),
     );
 
@@ -254,6 +266,13 @@ export class GenerateRouteUseCase {
       estimatedMovingTimeSeconds: Math.round(evaluated.raw.durationSeconds),
       elevation: evaluated.profile.summary,
       elevationSource: evaluated.profile.source,
+      ...(evaluated.roadQuality
+        ? {
+            cyclewayRatioPct: Math.round(
+              evaluated.roadQuality.bikeFriendlyRatio * 100,
+            ),
+          }
+        : {}),
     };
   }
 }

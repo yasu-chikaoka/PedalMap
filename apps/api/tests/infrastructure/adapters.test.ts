@@ -16,6 +16,8 @@ describe('Infrastructure Adapters', () => {
       expect(sent.costing).toBe('bicycle');
       expect(sent.costing_options.bicycle.bicycle_type).toBe('Road');
       expect(sent.costing_options.bicycle.use_hills).toBe(1.0);
+      expect(sent.costing_options.bicycle.use_roads).toBe(0.05);
+      expect(sent.costing_options.bicycle.use_living_streets).toBe(0.7);
       expect(sent.shape_format).toBe('polyline6');
 
       return new Response(
