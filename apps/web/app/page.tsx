@@ -5,7 +5,11 @@ import { useCallback, useState } from 'react';
 import { Toaster, toast } from 'react-hot-toast';
 import { ControlPanel } from '@/components/ControlPanel';
 import { MapContainer } from '@/components/MapContainer';
-import { APP_CONFIG, UI_TEXT } from '@/config/constants';
+import {
+  APP_CONFIG,
+  hasValidGoogleMapsApiKey,
+  UI_TEXT,
+} from '@/config/constants';
 import { useRoute } from '@/hooks/useRoute';
 import type {
   BikeType,
@@ -62,7 +66,10 @@ export default function Home() {
     elevationLoading,
     spotsLoading,
     error,
+    elevationError,
+    spotsError,
     generateRoute,
+    selectAlternative,
     cancelSearch,
     resetRoute,
   } = useRoute({
@@ -102,6 +109,11 @@ export default function Home() {
 
   const handleAddWaypoint = useCallback(
     (stop: Stop) => {
+      if (waypoints.length >= APP_CONFIG.ROUTES.MAX_WAYPOINTS) {
+        toast.error(UI_TEXT.MESSAGES.WAYPOINT_LIMIT_REACHED);
+        return;
+      }
+
       const exists = waypoints.some(
         (wp) =>
           wp.location.lat === stop.location.lat &&
@@ -117,6 +129,7 @@ export default function Home() {
         id: crypto.randomUUID(),
         name: stop.name,
         location: { lat: stop.location.lat, lng: stop.location.lon },
+        isConfirmed: true,
       };
 
       const newWaypoints = [...waypoints, newWaypoint];
@@ -152,10 +165,7 @@ export default function Home() {
     );
   }, [updateStartPoint]);
 
-  const hasApiKey = Boolean(
-    APP_CONFIG.GOOGLE_MAPS.API_KEY &&
-    APP_CONFIG.GOOGLE_MAPS.API_KEY !== 'YOUR_API_KEY_HERE',
-  );
+  const hasApiKey = hasValidGoogleMapsApiKey(APP_CONFIG.GOOGLE_MAPS.API_KEY);
 
   const content = (
     <div className="flex flex-col md:flex-row h-screen w-screen overflow-hidden">
@@ -190,8 +200,11 @@ export default function Home() {
         elevationLoading={elevationLoading}
         spotsLoading={spotsLoading}
         error={error}
+        elevationError={elevationError}
+        spotsError={spotsError}
         routeData={routeData}
         onGenerate={() => void generateRoute()}
+        onSelectAlternative={(idx) => void selectAlternative(idx)}
         onCancel={cancelSearch}
         onClear={handleClearRoute}
         onGetCurrentLocation={getCurrentLocation}

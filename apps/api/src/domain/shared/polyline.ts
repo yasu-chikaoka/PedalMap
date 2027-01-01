@@ -41,7 +41,14 @@ function perpendicularDistanceMeters(
   return Math.hypot(px - projX, py - projY);
 }
 
-function douglasPeucker(
+const MAX_DECODED_POINTS = 100_000;
+const MAX_VARINT_SHIFT = 35;
+
+/**
+ * Iterative Douglas-Peucker simplification (safe against call-stack overflow
+ * on very long polylines).
+ */
+export function simplifyCoordinates(
   points: readonly Coordinate[],
   toleranceMeters: number,
 ): Coordinate[] {
@@ -49,26 +56,44 @@ function douglasPeucker(
     return [...points];
   }
 
-  const first = points[0]!;
-  const last = points[points.length - 1]!;
-  let maxDist = 0;
-  let maxIndex = 0;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
 
-  for (let i = 1; i < points.length - 1; i++) {
-    const dist = perpendicularDistanceMeters(points[i]!, first, last);
-    if (dist > maxDist) {
-      maxDist = dist;
-      maxIndex = i;
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+
+  while (stack.length > 0) {
+    const [startIdx, endIdx] = stack.pop()!;
+    if (endIdx - startIdx <= 1) {
+      continue;
+    }
+
+    const first = points[startIdx]!;
+    const last = points[endIdx]!;
+    let maxDist = 0;
+    let maxIndex = startIdx;
+
+    for (let i = startIdx + 1; i < endIdx; i++) {
+      const dist = perpendicularDistanceMeters(points[i]!, first, last);
+      if (dist > maxDist) {
+        maxDist = dist;
+        maxIndex = i;
+      }
+    }
+
+    if (maxDist > toleranceMeters && maxIndex > startIdx && maxIndex < endIdx) {
+      keep[maxIndex] = 1;
+      stack.push([startIdx, maxIndex], [maxIndex, endIdx]);
     }
   }
 
-  if (maxDist > toleranceMeters) {
-    const left = douglasPeucker(points.slice(0, maxIndex + 1), toleranceMeters);
-    const right = douglasPeucker(points.slice(maxIndex), toleranceMeters);
-    return [...left.slice(0, -1), ...right];
+  const result: Coordinate[] = [];
+  for (let i = 0; i < points.length; i++) {
+    if (keep[i] === 1) {
+      result.push(points[i]!);
+    }
   }
-
-  return [first, last];
+  return result;
 }
 
 export class EncodedPolyline {
@@ -123,14 +148,23 @@ export class EncodedPolyline {
     let lon = 0;
 
     while (index < this.value.length) {
+      if (coords.length >= MAX_DECODED_POINTS) {
+        throw new ValidationDomainError(
+          `Polyline exceeds maximum allowed point count (${MAX_DECODED_POINTS})`,
+        );
+      }
+
       let result = 0;
       let shift = 0;
       let byte: number;
       do {
-        if (index >= this.value.length) {
+        if (index >= this.value.length || shift >= MAX_VARINT_SHIFT) {
           throw new ValidationDomainError('Malformed encoded polyline');
         }
         byte = this.value.charCodeAt(index++) - 63;
+        if (byte < 0) {
+          throw new ValidationDomainError('Malformed encoded polyline');
+        }
         result |= (byte & 0x1f) << shift;
         shift += 5;
       } while (byte >= 0x20);
@@ -139,10 +173,13 @@ export class EncodedPolyline {
       result = 0;
       shift = 0;
       do {
-        if (index >= this.value.length) {
+        if (index >= this.value.length || shift >= MAX_VARINT_SHIFT) {
           throw new ValidationDomainError('Malformed encoded polyline');
         }
         byte = this.value.charCodeAt(index++) - 63;
+        if (byte < 0) {
+          throw new ValidationDomainError('Malformed encoded polyline');
+        }
         result |= (byte & 0x1f) << shift;
         shift += 5;
       } while (byte >= 0x20);
@@ -162,7 +199,7 @@ export class EncodedPolyline {
   }
 
   simplify(toleranceMeters: number): EncodedPolyline {
-    const simplified = douglasPeucker(this.decode(), toleranceMeters);
+    const simplified = simplifyCoordinates(this.decode(), toleranceMeters);
     return EncodedPolyline.encode(simplified, this.precision);
   }
 }

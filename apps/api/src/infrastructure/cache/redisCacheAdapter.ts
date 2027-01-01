@@ -1,3 +1,4 @@
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { Redis } from 'ioredis';
 import {
   ElevationTileData,
@@ -20,7 +21,66 @@ interface SerializedSpot {
   googleMapsUri?: string;
 }
 
-const TILE_KEY_PREFIX = 'pedalmap:elev:v2:';
+const TILE_KEY_PREFIX = 'pedalmap:elev:v3:';
+const TILE_GRID_SIZE = 256 * 256;
+const TAG_MISSING = 0;
+const TAG_DEM5A = 1;
+const TAG_DEM10B = 2;
+
+export function encodeTileBinary(tile: ElevationTileData | null): Buffer {
+  if (tile === null) {
+    return Buffer.from([TAG_MISSING]);
+  }
+  const tag = tile.source === 'gsi_dem5a' ? TAG_DEM5A : TAG_DEM10B;
+  const floats = new Float32Array(TILE_GRID_SIZE);
+  for (let i = 0; i < TILE_GRID_SIZE; i++) {
+    const v = tile.values[i];
+    floats[i] = v === null || v === undefined ? Number.NaN : v;
+  }
+  const rawBuf = Buffer.from(
+    floats.buffer,
+    floats.byteOffset,
+    floats.byteLength,
+  );
+  const compressed = deflateRawSync(rawBuf, { level: 3 });
+  return Buffer.concat([Buffer.from([tag]), compressed]);
+}
+
+export function decodeTileBinary(
+  buf: Buffer,
+): ElevationTileData | null | undefined {
+  if (buf.length === 0) {
+    return undefined;
+  }
+  const tag = buf[0]!;
+  if (tag === TAG_MISSING) {
+    return null;
+  }
+  if (tag !== TAG_DEM5A && tag !== TAG_DEM10B) {
+    return undefined;
+  }
+  const inflated = inflateRawSync(buf.subarray(1));
+  if (inflated.byteLength !== TILE_GRID_SIZE * 4) {
+    return undefined;
+  }
+  // Ensure 4-byte alignment before constructing a Float32Array view
+  const aligned =
+    inflated.byteOffset % 4 === 0 ? inflated : Buffer.from(inflated);
+  const view = new Float32Array(
+    aligned.buffer,
+    aligned.byteOffset,
+    TILE_GRID_SIZE,
+  );
+  const values: Array<number | null> = new Array<number | null>(TILE_GRID_SIZE);
+  for (let i = 0; i < TILE_GRID_SIZE; i++) {
+    const v = view[i]!;
+    values[i] = Number.isNaN(v) ? null : Math.round(v * 100) / 100;
+  }
+  return {
+    source: tag === TAG_DEM5A ? 'gsi_dem5a' : 'gsi_dem10b',
+    values,
+  };
+}
 
 export class RedisCacheAdapter implements IElevationCachePort, ISpotCachePort {
   private readonly client: Redis;
@@ -38,21 +98,21 @@ export class RedisCacheAdapter implements IElevationCachePort, ISpotCachePort {
 
   async getManyTiles(
     keys: readonly string[],
-  ): Promise<Map<string, ElevationTileData>> {
-    const result = new Map<string, ElevationTileData>();
+  ): Promise<Map<string, ElevationTileData | null>> {
+    const result = new Map<string, ElevationTileData | null>();
     if (keys.length === 0) {
       return result;
     }
 
     try {
       const prefixed = keys.map((k) => `${TILE_KEY_PREFIX}${k}`);
-      const rawValues = await this.client.mget(...prefixed);
+      const rawValues = await this.client.mgetBuffer(...prefixed);
       rawValues.forEach((raw, idx) => {
         if (!raw) return;
         try {
-          const parsed = JSON.parse(raw) as ElevationTileData;
-          if (parsed && Array.isArray(parsed.values)) {
-            result.set(keys[idx]!, parsed);
+          const decoded = decodeTileBinary(raw);
+          if (decoded !== undefined) {
+            result.set(keys[idx]!, decoded);
           }
         } catch {
           // Ignore malformed cache entry
@@ -67,13 +127,14 @@ export class RedisCacheAdapter implements IElevationCachePort, ISpotCachePort {
 
   async setTile(
     key: string,
-    tile: ElevationTileData,
+    tile: ElevationTileData | null,
     ttlSeconds: number,
   ): Promise<void> {
     try {
+      const payload = encodeTileBinary(tile);
       await this.client.set(
         `${TILE_KEY_PREFIX}${key}`,
-        JSON.stringify(tile),
+        payload,
         'EX',
         ttlSeconds,
       );

@@ -19,6 +19,8 @@ export interface RecommendSpotsResult {
   readonly stops: readonly Spot[];
 }
 
+const EMPTY_SPOTS_CACHE_TTL_SECONDS = 600; // 10 minutes for genuinely sparse areas
+
 export class RecommendSpotsAlongRouteUseCase {
   constructor(
     private readonly spotSearchPort: ISpotSearchPort,
@@ -64,8 +66,14 @@ export class RecommendSpotsAlongRouteUseCase {
       maxDetourMeters: command.maxDetourMeters,
     });
 
+    // Provider errors throw above (never cached). Legitimately empty results are cached
+    // briefly (10m) to avoid repeated Places API billing in remote areas without spots.
+    const effectiveTtl =
+      recommended.length > 0
+        ? this.cacheTtlSeconds
+        : Math.min(this.cacheTtlSeconds, EMPTY_SPOTS_CACHE_TTL_SECONDS);
     await this.spotCachePort
-      .setSpots(cacheKey, recommended, this.cacheTtlSeconds)
+      .setSpots(cacheKey, recommended, effectiveTtl)
       .catch(() => undefined);
 
     return {

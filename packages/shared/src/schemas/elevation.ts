@@ -25,8 +25,11 @@ export const ElevationSummaryDtoSchema = z.object({
 
 export type ElevationSummaryDto = z.infer<typeof ElevationSummaryDtoSchema>;
 
+// Accommodates dense 300km precision-5 polylines while blocking multi-MB DoS payloads
+export const MAX_POLYLINE_LENGTH = 400_000;
+
 export const ElevationProfileRequestSchema = z.object({
-  geometry: z.string().min(1),
+  geometry: z.string().min(1).max(MAX_POLYLINE_LENGTH),
   sample_interval_m: z.number().min(10).max(500).default(50),
 });
 

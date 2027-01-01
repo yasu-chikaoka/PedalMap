@@ -1,4 +1,8 @@
 import {
+  RoadEdgeAttributes,
+  RoadQualityAnalyzer,
+} from '../../domain/routing/roadQualityAnalyzer.js';
+import {
   IRoutingEnginePort,
   RawRouteResult,
   RoadQualityMetrics,
@@ -116,6 +120,7 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
     baseUrl: string,
     private readonly timeoutMs = 8000,
     private readonly fetchFn: typeof fetch = fetch,
+    private readonly roadQualityAnalyzer = new RoadQualityAnalyzer(),
   ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
@@ -252,124 +257,21 @@ export class ValhallaRoutingAdapter implements IRoutingEnginePort {
         return null;
       }
 
-      let totalKm = 0;
-      let cyclewayKm = 0;
-      let quietRoadKm = 0;
-      let residentialKm = 0;
-      let arterialKm = 0;
-      let highSpeedCarKm = 0;
-      let lowVisibilityKm = 0;
-      let tunnelKm = 0;
-      let poorSurfaceKm = 0;
-      let stepsCount = 0;
+      const domainEdges: RoadEdgeAttributes[] = edges.map((edge) => ({
+        lengthKm: edge.length ?? 0,
+        use: edge.use,
+        cycleLane: edge.cycle_lane,
+        bicycleNetwork: edge.bicycle_network,
+        roadClass: edge.road_class,
+        speedLimitKmh: edge.speed_limit,
+        laneCount: edge.lane_count,
+        hasShoulder: edge.shoulder,
+        isTunnel: edge.tunnel,
+        density: edge.density,
+        surface: edge.surface,
+      }));
 
-      for (const edge of edges) {
-        const len = edge.length ?? 0;
-        if (len <= 0) continue;
-        totalKm += len;
-
-        if (edge.use === 'steps') {
-          stepsCount++;
-          continue;
-        }
-
-        const hasBikeLane =
-          edge.cycle_lane !== undefined && edge.cycle_lane !== 'none';
-        const isDedicatedCycle =
-          edge.use === 'cycleway' ||
-          edge.use === 'path' ||
-          edge.use === 'bridleway' ||
-          hasBikeLane ||
-          (edge.bicycle_network !== undefined && edge.bicycle_network > 0);
-
-        const isArterial =
-          edge.road_class === 'primary' ||
-          edge.road_class === 'trunk' ||
-          edge.road_class === 'motorway';
-
-        if (isDedicatedCycle) {
-          cyclewayKm += len;
-        } else if (
-          edge.use === 'living_street' ||
-          edge.road_class === 'unclassified' ||
-          edge.road_class === 'service_other'
-        ) {
-          quietRoadKm += len;
-        } else if (edge.road_class === 'residential') {
-          residentialKm += len;
-        } else if (isArterial) {
-          arterialKm += len;
-        }
-
-        // Behind-the-scenes safety metrics
-        const speedLimit = edge.speed_limit ?? 0;
-        const laneCount = edge.lane_count ?? 1;
-        const hasShoulder = edge.shoulder === true;
-        const isMotorRamp = edge.use === 'ramp' || edge.use === 'turn_channel';
-
-        if (
-          !isDedicatedCycle &&
-          (isArterial ||
-            isMotorRamp ||
-            (speedLimit >= 50 && !hasShoulder) ||
-            (laneCount >= 3 && !hasShoulder))
-        ) {
-          highSpeedCarKm += len;
-        }
-
-        const isTunnel = edge.tunnel === true;
-        if (isTunnel) {
-          tunnelKm += len;
-          lowVisibilityKm += len;
-        } else if (
-          edge.use === 'alley' ||
-          edge.use === 'parking_aisle' ||
-          edge.use === 'driveway' ||
-          ((edge.density ?? 0) >= 13 &&
-            (edge.road_class === 'residential' ||
-              edge.road_class === 'service_other') &&
-            !hasShoulder &&
-            !isDedicatedCycle)
-        ) {
-          lowVisibilityKm += len;
-        }
-
-        if (edge.surface && !['paved_smooth', 'paved'].includes(edge.surface)) {
-          poorSurfaceKm += len;
-        }
-      }
-
-      if (totalKm <= 0) {
-        return null;
-      }
-
-      const cyclewayRatio = Math.min(1, cyclewayKm / totalKm);
-      const quietRoadRatio = Math.min(1, quietRoadKm / totalKm);
-      const residentialRatio = Math.min(1, residentialKm / totalKm);
-      const arterialRatio = Math.min(1, arterialKm / totalKm);
-      const highSpeedCarRoadRatio = Math.min(1, highSpeedCarKm / totalKm);
-      const lowVisibilityRatio = Math.min(1, lowVisibilityKm / totalKm);
-      const tunnelRatio = Math.min(1, tunnelKm / totalKm);
-      const poorSurfaceRatio = Math.min(1, poorSurfaceKm / totalKm);
-
-      // Strict weighted comfort score: dedicated cycleway (1.0), quiet road (0.65), residential backstreet (0.30)
-      const bikeFriendlyRatio = Math.min(
-        1,
-        cyclewayRatio * 1.0 + quietRoadRatio * 0.65 + residentialRatio * 0.3,
-      );
-
-      return {
-        cyclewayRatio,
-        quietRoadRatio,
-        residentialRatio,
-        bikeFriendlyRatio,
-        arterialRatio,
-        highSpeedCarRoadRatio,
-        lowVisibilityRatio,
-        tunnelRatio,
-        poorSurfaceRatio,
-        stepsCount,
-      };
+      return this.roadQualityAnalyzer.analyze(domainEdges);
     } catch {
       return null;
     }

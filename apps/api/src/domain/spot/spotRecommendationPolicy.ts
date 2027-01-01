@@ -1,4 +1,5 @@
 import { Coordinate } from '../shared/coordinate.js';
+import { projectPointOntoSegment } from '../shared/geometry.js';
 import { Spot, SpotCandidate } from './spot.js';
 
 export interface SpotRecommendationOptions {
@@ -124,14 +125,29 @@ export class SpotRecommendationPolicy {
     routePath: readonly Coordinate[],
     cumulativeDistances: readonly number[],
   ): { distanceFromStartM: number; detourDistanceM: number } {
+    if (routePath.length === 1) {
+      return {
+        distanceFromStartM: 0,
+        detourDistanceM: location.distanceTo(routePath[0]!).meters,
+      };
+    }
+
     let minDetour = Number.POSITIVE_INFINITY;
     let bestDistanceFromStart = 0;
 
-    for (let i = 0; i < routePath.length; i++) {
-      const d = location.distanceTo(routePath[i]!).meters;
-      if (d < minDetour) {
-        minDetour = d;
-        bestDistanceFromStart = cumulativeDistances[i]!;
+    for (let i = 0; i < routePath.length - 1; i++) {
+      const segStart = routePath[i]!;
+      const segEnd = routePath[i + 1]!;
+      const { distanceMeters, t } = projectPointOntoSegment(
+        location,
+        segStart,
+        segEnd,
+      );
+      if (distanceMeters < minDetour) {
+        minDetour = distanceMeters;
+        const segStartDist = cumulativeDistances[i]!;
+        const segEndDist = cumulativeDistances[i + 1]!;
+        bestDistanceFromStart = segStartDist + t * (segEndDist - segStartDist);
       }
     }
 

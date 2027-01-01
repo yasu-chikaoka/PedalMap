@@ -9,7 +9,8 @@ export function createHealthRouter(
 
   router.get('/', async (c) => {
     const status = await checkHealthUseCase.execute(c.req.raw.signal);
-    return c.json(mapHealthToDto(status), 200);
+    const httpStatus = status.status === 'ok' ? 200 : 503;
+    return c.json(mapHealthToDto(status), httpStatus);
   });
 
   return router;

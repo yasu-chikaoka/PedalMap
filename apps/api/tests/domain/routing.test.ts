@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ElevationGuidedCandidateSelector } from '../../src/domain/routing/candidateSelector.js';
 import { DetourProbeStrategy } from '../../src/domain/routing/detourProbeStrategy.js';
+import { RoadQualityAnalyzer } from '../../src/domain/routing/roadQualityAnalyzer.js';
 import { RouteCostCalculator } from '../../src/domain/routing/routeCostCalculator.js';
 import { RoutePreferences } from '../../src/domain/routing/routePreferences.js';
 import { RouteSafetyPolicy } from '../../src/domain/routing/routeSafetyPolicy.js';
@@ -368,5 +369,119 @@ describe('Routing Domain Layer', () => {
     expect(calc.calculate(hillyRoute, hillyPrefs)).toBeLessThan(
       calc.calculate(flatRoute, hillyPrefs),
     );
+  });
+
+  it('iterative douglasPeucker handles long polylines safely and decode rejects malformed input', () => {
+    const longPath = Array.from({ length: 4000 }, (_, i) =>
+      nagoyaStation.offsetByKm(i * 0.01, Math.sin(i * 0.05) * 0.05),
+    );
+    const poly = EncodedPolyline.encode(longPath, 5);
+    const simplified = poly.simplify(100);
+    expect(simplified.decode().length).toBeLessThan(longPath.length);
+    expect(simplified.decode().length).toBeGreaterThanOrEqual(2);
+
+    // Malformed byte (< 63 ASCII) and endless continuation bytes
+    expect(() => EncodedPolyline.fromPrecision5('!!!').decode()).toThrow(
+      ValidationDomainError,
+    );
+    expect(() => EncodedPolyline.fromPrecision5('~~~~~~~~~~').decode()).toThrow(
+      ValidationDomainError,
+    );
+  });
+
+  it('RoadQualityAnalyzer classifies road edges purely in the domain layer', () => {
+    const analyzer = new RoadQualityAnalyzer();
+    const metrics = analyzer.analyze([
+      { lengthKm: 4.0, use: 'cycleway', surface: 'paved_smooth' },
+      {
+        lengthKm: 3.0,
+        roadClass: 'unclassified',
+        speedLimitKmh: 30,
+        surface: 'paved',
+      },
+      {
+        lengthKm: 2.0,
+        roadClass: 'primary',
+        speedLimitKmh: 60,
+        laneCount: 4,
+        hasShoulder: false,
+      },
+      { lengthKm: 1.0, use: 'steps' },
+    ]);
+
+    expect(metrics).not.toBeNull();
+    expect(metrics!.cyclewayRatio).toBeCloseTo(0.4, 2);
+    expect(metrics!.quietRoadRatio).toBeCloseTo(0.3, 2);
+    expect(metrics!.arterialRatio).toBeCloseTo(0.2, 2);
+    expect(metrics!.highSpeedCarRoadRatio).toBeCloseTo(0.2, 2);
+    expect(metrics!.stepsCount).toBe(1);
+    expect(metrics!.bikeFriendlyRatio).toBeCloseTo(0.4 + 0.3 * 0.65, 2);
+  });
+
+  it('DetourProbeStrategy avoids 15km inflation for short point-to-point routes without target distance and respects waypoint cap', () => {
+    const strategy = new DetourProbeStrategy();
+    // 2.5km short one-way with targetDistanceKm = 0 should generate local one-way probes, not 15km radial loops
+    const probes = strategy.generateProbes(
+      nagoyaStation,
+      nagoyaCastle,
+      [],
+      0,
+      false,
+    );
+    expect(probes.length).toBeGreaterThan(0);
+    expect(probes[0]!.kind).toBe('one_way_single');
+    for (const probe of probes) {
+      expect(
+        probe.anchorPoint.distanceTo(nagoyaStation).kilometers,
+      ).toBeLessThan(6);
+    }
+
+    // 10 fixed waypoints leaves 0 slots -> no probes exceed cap
+    const tenWaypoints = Array.from({ length: 10 }, (_, i) =>
+      nagoyaStation.offsetByKm(i * 0.2, 0),
+    );
+    expect(
+      strategy.generateProbes(
+        nagoyaStation,
+        nagoyaCastle,
+        tenWaypoints,
+        20,
+        false,
+      ),
+    ).toEqual([]);
+  });
+
+  it('RouteCostCalculator penalizes excessive unrequested detours when targetDistanceKm is 0', () => {
+    const calc = new RouteCostCalculator();
+    const cleanPath = Array.from({ length: 10 }, (_, i) =>
+      nagoyaStation.offsetByKm(i * 0.3, 0),
+    );
+    const flatNoDistPrefs = RoutePreferences.create({
+      targetDistanceKm: 0,
+      targetElevationGainM: 0,
+      bikeType: 'road',
+      hillPreference: 'flat',
+      isLoop: false,
+    });
+
+    const normalCost = calc.calculate(
+      {
+        distanceMeters: 3_000,
+        elevationGainMeters: 25,
+        baselineDistanceMeters: 2_800,
+        path: cleanPath,
+      },
+      flatNoDistPrefs,
+    );
+    const hugeDetourCost = calc.calculate(
+      {
+        distanceMeters: 15_000,
+        elevationGainMeters: 10,
+        baselineDistanceMeters: 2_800,
+        path: cleanPath,
+      },
+      flatNoDistPrefs,
+    );
+    expect(normalCost).toBeLessThan(hugeDetourCost);
   });
 });

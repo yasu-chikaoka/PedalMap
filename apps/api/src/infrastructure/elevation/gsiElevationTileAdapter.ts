@@ -2,6 +2,7 @@ import {
   ElevationTileData,
   IElevationTileSourcePort,
 } from '../../domain/elevation/elevationPorts.js';
+import { ExternalServiceError } from '../../domain/shared/errors.js';
 
 export class GsiElevationTileAdapter implements IElevationTileSourcePort {
   private readonly baseUrl: string;
@@ -22,17 +23,36 @@ export class GsiElevationTileAdapter implements IElevationTileSourcePort {
   ): Promise<ElevationTileData | null> {
     const tilePath = `${z}/${x}/${y}.txt`;
 
-    // Prefer 5m LiDAR mesh (DEM5A); fallback to 10m mesh (DEM10B)
-    const dem5a = await this.tryFetchCsv(
-      `/xyz/dem5a/${tilePath}`,
-      'gsi_dem5a',
-      signal,
-    );
-    if (dem5a) {
-      return dem5a;
+    // Prefer 5m LiDAR mesh (DEM5A); fallback to 10m mesh (DEM10B) on 404 or transient error
+    let dem5aTransientError: unknown = null;
+    try {
+      const dem5a = await this.tryFetchCsv(
+        `/xyz/dem5a/${tilePath}`,
+        'gsi_dem5a',
+        signal,
+      );
+      if (dem5a) {
+        return dem5a;
+      }
+    } catch (err) {
+      dem5aTransientError = err;
     }
 
-    return this.tryFetchCsv(`/xyz/dem/${tilePath}`, 'gsi_dem10b', signal);
+    const dem10b = await this.tryFetchCsv(
+      `/xyz/dem/${tilePath}`,
+      'gsi_dem10b',
+      signal,
+    );
+    if (dem10b) {
+      return dem5aTransientError
+        ? { ...dem10b, isTransientFallback: true }
+        : dem10b;
+    }
+
+    if (dem5aTransientError) {
+      throw dem5aTransientError;
+    }
+    return null;
   }
 
   private async tryFetchCsv(
@@ -40,26 +60,34 @@ export class GsiElevationTileAdapter implements IElevationTileSourcePort {
     source: ElevationTileData['source'],
     signal?: AbortSignal,
   ): Promise<ElevationTileData | null> {
-    try {
-      const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
-      const mergedSignal = signal
-        ? AbortSignal.any([signal, timeoutSignal])
-        : timeoutSignal;
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+    const mergedSignal = signal
+      ? AbortSignal.any([signal, timeoutSignal])
+      : timeoutSignal;
 
-      const res = await this.fetchFn(`${this.baseUrl}${path}`, {
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.baseUrl}${path}`, {
         method: 'GET',
         signal: mergedSignal,
       });
+    } catch (err) {
+      throw new ExternalServiceError(
+        'GSI',
+        err instanceof Error ? err.message : 'Request failed',
+      );
+    }
 
-      if (!res.ok) {
-        return null;
-      }
-
-      const text = await res.text();
-      return this.parseGsiCsv(text, source);
-    } catch {
+    if (res.status === 404) {
       return null;
     }
+
+    if (!res.ok) {
+      throw new ExternalServiceError('GSI', `HTTP ${res.status}`);
+    }
+
+    const text = await res.text();
+    return this.parseGsiCsv(text, source);
   }
 
   parseGsiCsv(

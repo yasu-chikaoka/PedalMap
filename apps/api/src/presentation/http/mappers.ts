@@ -24,6 +24,9 @@ function mapRouteSummary(summary: RouteSummary): RouteSummaryDto {
     ...(summary.cyclewayRatioPct !== undefined
       ? { cycleway_ratio_pct: summary.cyclewayRatioPct }
       : {}),
+    ...(summary.safetyScore !== undefined
+      ? { safety_score: summary.safetyScore }
+      : {}),
     ...(summary.roadBreakdown
       ? {
           road_breakdown: {

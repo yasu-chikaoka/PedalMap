@@ -3,6 +3,7 @@ import {
   CoordinateDtoSchema,
   ElevationProfileRequestSchema,
   GenerateRouteRequestSchema,
+  MAX_POLYLINE_LENGTH,
   SpotsAlongRouteRequestSchema,
 } from '../src/index.js';
 
@@ -67,5 +68,23 @@ describe('Shared API contract schemas', () => {
     ]);
     expect(spots.max_results).toBe(10);
     expect(spots.max_detour_m).toBe(1000);
+  });
+
+  it('accepts polylines at MAX_POLYLINE_LENGTH and rejects oversized ones', () => {
+    const exactLimit = 'a'.repeat(MAX_POLYLINE_LENGTH);
+    expect(
+      ElevationProfileRequestSchema.safeParse({ geometry: exactLimit }).success,
+    ).toBe(true);
+    expect(
+      SpotsAlongRouteRequestSchema.safeParse({ geometry: exactLimit }).success,
+    ).toBe(true);
+
+    const huge = 'a'.repeat(MAX_POLYLINE_LENGTH + 1);
+    expect(
+      ElevationProfileRequestSchema.safeParse({ geometry: huge }).success,
+    ).toBe(false);
+    expect(
+      SpotsAlongRouteRequestSchema.safeParse({ geometry: huge }).success,
+    ).toBe(false);
   });
 });

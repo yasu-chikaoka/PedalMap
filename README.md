@@ -56,10 +56,12 @@ flowchart LR
 
 | Method & Path | 役割 |
 | :--- | :--- |
-| `POST /api/v1/routes` | 自転車最適化ルート＋概算標高プロファイル＋道路内訳を即時返却 |
-| `POST /api/v1/elevation/profile` | 確定ポリラインに対し国土地理院 DEM5A/10B（Redis キャッシュ＋ノイズ除去）で精密標高プロファイルを返却 |
-| `POST /api/v1/spots/along-route` | ルート沿いのおすすめ立ち寄りスポットをスコアリング・区間分散して返却 |
-| `GET /api/v1/health` | Valhalla・Redis・現在の Spot Provider モードのヘルスチェック |
+| `POST /api/v1/routes` | 自転車最適化ルート＋概算標高プロファイル＋道路内訳・安全性スコア (`safety_score`)＋代替ルートを即時返却 |
+| `POST /api/v1/elevation/profile` | 確定ポリラインに対し国土地理院 DEM5A/10B（バイナリ圧縮 Redis キャッシュ `v3`＋Singleflight＋線形補間＋ノイズ除去）で精密標高プロファイルを返却 |
+| `POST /api/v1/spots/along-route` | ルート沿いのおすすめ立ち寄りスポットを線分投影・スコアリング・区間分散して返却（失敗時は `502`） |
+| `GET /api/v1/health` | Valhalla・Redis・現在の Spot Provider モードのヘルスチェック（正常 `200` / Valhalla 不通時は `503 degraded`） |
+
+> **リクエスト制限 & トレーシング**: 全 `/api/*` エンドポイントはボディ上限 1 MB（超過時 `413 PAYLOAD_TOO_LARGE`）、ポリライン上限 400,000 文字を適用し、レスポンスへ `X-Request-Id` ヘッダを付与します。
 
 ## 始め方 (Getting Started)
 

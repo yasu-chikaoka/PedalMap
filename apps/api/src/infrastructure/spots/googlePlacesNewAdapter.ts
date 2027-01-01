@@ -75,10 +75,28 @@ export class GooglePlacesNewAdapter implements ISpotSearchPort {
     );
 
     const candidates: SpotCandidate[] = [];
+    let firstRejection: unknown = null;
+
     for (const settled of results) {
       if (settled.status === 'fulfilled') {
         candidates.push(...settled.value);
+      } else if (firstRejection === null) {
+        firstRejection = settled.reason;
       }
+    }
+
+    // Throw whenever all requests failed OR a partial failure leaves 0 candidates,
+    // preventing incomplete empty results from being cached as genuinely empty.
+    if (candidates.length === 0 && firstRejection !== null) {
+      if (firstRejection instanceof ExternalServiceError) {
+        throw firstRejection;
+      }
+      throw new ExternalServiceError(
+        'GooglePlacesNew',
+        firstRejection instanceof Error
+          ? firstRejection.message
+          : 'Category spot search failed',
+      );
     }
 
     return candidates;

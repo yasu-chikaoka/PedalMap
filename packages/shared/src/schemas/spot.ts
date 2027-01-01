@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CoordinateDtoSchema } from './common.js';
+import { MAX_POLYLINE_LENGTH } from './elevation.js';
 
 export const SpotCategorySchema = z.enum([
   'cafe',
@@ -11,7 +12,7 @@ export const SpotCategorySchema = z.enum([
 export type SpotCategoryDto = z.infer<typeof SpotCategorySchema>;
 
 export const SpotsAlongRouteRequestSchema = z.object({
-  geometry: z.string().min(1),
+  geometry: z.string().min(1).max(MAX_POLYLINE_LENGTH),
   categories: z
     .array(SpotCategorySchema)
     .min(1)

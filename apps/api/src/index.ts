@@ -25,14 +25,32 @@ const server = serve(
   },
 );
 
+let shuttingDown = false;
+const SHUTDOWN_TIMEOUT_MS = 5000;
+
 const handleShutdown = async (signal: string) => {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+
   console.info(
     JSON.stringify({
       level: 'info',
-      message: `Received ${signal}, shutting down`,
+      message: `Received ${signal}, shutting down gracefully`,
     }),
   );
-  server.close();
+
+  // Wait for in-flight HTTP requests to drain before closing Redis/resources.
+  // Keep forceTimer ref'd so container.shutdown() always executes even if server.close stalls.
+  await new Promise<void>((resolve) => {
+    const forceTimer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS);
+    server.close(() => {
+      clearTimeout(forceTimer);
+      resolve();
+    });
+  });
+
   await container.shutdown();
   process.exit(0);
 };

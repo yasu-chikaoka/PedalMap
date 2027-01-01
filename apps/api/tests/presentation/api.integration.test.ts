@@ -11,7 +11,7 @@ import { InMemoryCacheAdapter } from '../../src/infrastructure/cache/inMemoryCac
 import { MockSpotSearchAdapter } from '../../src/infrastructure/spots/mockSpotSearchAdapter.js';
 import { createApp } from '../../src/presentation/http/app.js';
 
-function createTestApp() {
+function createTestApp(valhallaHealthy = true) {
   const start = Coordinate.create(35.170915, 136.881537);
   const end = Coordinate.create(35.181446, 136.906398);
   const poly6 = EncodedPolyline.encode(
@@ -24,7 +24,7 @@ function createTestApp() {
       { distanceMeters: 15_000, durationSeconds: 2400, polyline: poly6 },
     ]),
     sampleHeights: vi.fn(async (coords) => coords.map((_, i) => 10 + i * 25)),
-    checkHealth: vi.fn(async () => true),
+    checkHealth: vi.fn(async () => valhallaHealthy),
   };
 
   const tileSource: IElevationTileSourcePort = {
@@ -135,5 +135,53 @@ describe('HTTP Presentation Integration Tests', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('GET /api/v1/health returns 503 when Valhalla is unreachable and attaches X-Request-Id', async () => {
+    const app = createTestApp(false);
+    const res = await app.request('/api/v1/health');
+    expect(res.status).toBe(503);
+    expect(res.headers.get('X-Request-Id')).toBeTruthy();
+
+    const body = await res.json();
+    expect(body.status).toBe('degraded');
+    expect(body.valhalla).toBe('unreachable');
+  });
+
+  it('rejects oversized request bodies with 413 PAYLOAD_TOO_LARGE', async () => {
+    const app = createTestApp();
+    const oversizedPayload = JSON.stringify({
+      geometry: 'a'.repeat(1_100_000),
+    });
+    const res = await app.request('/api/v1/elevation/profile', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(oversizedPayload)),
+      },
+      body: oversizedPayload,
+    });
+    expect(res.status).toBe(413);
+    const body = await res.json();
+    expect(body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('sets CORS Access-Control-Allow-Origin only for allowed origins', async () => {
+    const app = createTestApp();
+
+    const allowed = await app.request('/api/v1/health', {
+      headers: { Origin: 'http://localhost:3000' },
+    });
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(
+      'http://localhost:3000',
+    );
+
+    const disallowed = await app.request('/api/v1/health', {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(disallowed.headers.get('Access-Control-Allow-Origin')).toBeNull();
+
+    const noOrigin = await app.request('/api/v1/health');
+    expect(noOrigin.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 });

@@ -60,8 +60,15 @@ export const APP_CONFIG = {
     MAX_DISTANCE_KM: 200,
     MIN_ELEVATION_M: 0,
     MAX_ELEVATION_M: 3000,
+    MAX_WAYPOINTS: 10,
   },
 };
+
+export function hasValidGoogleMapsApiKey(
+  apiKey: string = APP_CONFIG.GOOGLE_MAPS.API_KEY,
+): boolean {
+  return Boolean(apiKey && apiKey !== 'YOUR_API_KEY_HERE');
+}
 
 export const BIKE_TYPE_OPTIONS: Array<{ value: BikeType; label: string }> = [
   { value: 'road', label: 'ロードバイク' },
@@ -138,11 +145,18 @@ export const UI_TEXT = {
   },
   MESSAGES: {
     WAYPOINT_EXISTS: 'このスポットは既に経由地に追加されています。',
+    WAYPOINT_LIMIT_REACHED: '経由地は最大10件まで追加できます。',
+    UNCONFIRMED_WAYPOINTS_SKIPPED:
+      '未入力の経由地は除外してルートを検索しました。',
     GEOLOCATION_NOT_SUPPORTED: 'このブラウザは位置情報取得に対応していません',
     GEOLOCATION_ERROR: '現在地の取得に失敗しました。',
     ROUTE_SEARCH_ERROR: 'ルート検索に失敗しました',
     UNEXPECTED_ERROR: '予期せぬエラーが発生しました',
     NO_SPOTS_FOUND: 'ルート周辺のスポットは見つかりませんでした。',
+    SPOTS_LOAD_WARNING:
+      '周辺スポットの取得に失敗しました（ルート自体はそのまま利用できます）。',
+    ELEVATION_PROFILE_UNAVAILABLE:
+      '標高グラフの取得に失敗しました（サマリは概算値です）。',
     LOADING_SPOTS: '周辺のおすすめスポットを検索中...',
     REFINING_ELEVATION: '国土地理院データで標高を精密計算中...',
     API_KEY_MISSING: 'APIキーが設定されていません。',
