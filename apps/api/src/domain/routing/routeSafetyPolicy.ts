@@ -1,4 +1,5 @@
 import { Coordinate } from '../shared/coordinate.js';
+import { countSharpTurnsPerKm } from '../shared/geometry.js';
 import { BikeType } from './routePreferences.js';
 import { RoadQualityMetrics } from './routingEnginePort.js';
 
@@ -44,11 +45,8 @@ export class RouteSafetyPolicy {
     const tunnelRatio = roadQuality.tunnelRatio ?? 0;
     const poorSurfaceRatio = roadQuality.poorSurfaceRatio ?? 0;
 
-    // Blind curve density (sharp turns >= 70 deg per km) on narrow/low-visibility streets
-    const blindCurveDensity = this.estimateBlindCurveDensity(
-      path,
-      distanceMeters,
-    );
+    // Blind curve density (sharp turns >= 70 deg per km) with latitude-corrected angles
+    const blindCurveDensity = countSharpTurnsPerKm(path, distanceMeters, 70);
     const excessBlindCurves = Math.max(0, blindCurveDensity - 1.2);
 
     let penalty =
@@ -78,39 +76,5 @@ export class RouteSafetyPolicy {
       riskPenalty: penalty,
       requiresSaferAlternative,
     };
-  }
-
-  private estimateBlindCurveDensity(
-    path: readonly Coordinate[],
-    distanceMeters: number,
-  ): number {
-    if (path.length < 3 || distanceMeters < 500) {
-      return 0;
-    }
-
-    let sharpBlindTurns = 0;
-    for (let i = 1; i < path.length - 1; i++) {
-      const a = path[i - 1]!;
-      const b = path[i]!;
-      const c = path[i + 1]!;
-      const v1x = b.lon - a.lon;
-      const v1y = b.lat - a.lat;
-      const v2x = c.lon - b.lon;
-      const v2y = c.lat - b.lat;
-      const m1 = Math.hypot(v1x, v1y);
-      const m2 = Math.hypot(v2x, v2y);
-      if (m1 > 1e-5 && m2 > 1e-5) {
-        const cos = Math.max(
-          -1,
-          Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)),
-        );
-        const angleDeg = (Math.acos(cos) * 180) / Math.PI;
-        if (angleDeg >= 70) {
-          sharpBlindTurns++;
-        }
-      }
-    }
-
-    return sharpBlindTurns / Math.max(1, distanceMeters / 1000);
   }
 }

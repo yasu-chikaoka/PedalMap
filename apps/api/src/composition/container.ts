@@ -70,6 +70,7 @@ export function buildContainer(env: AppEnv): AppContainer {
   return {
     deps: {
       corsOrigin: env.CORS_ORIGIN,
+      logLevel: env.LOG_LEVEL,
       generateRouteUseCase,
       computeElevationUseCase,
       recommendSpotsUseCase,

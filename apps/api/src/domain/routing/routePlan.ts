@@ -19,6 +19,7 @@ export interface RouteSummary {
   readonly elevation: ElevationSummary;
   readonly elevationSource: ElevationSource;
   readonly cyclewayRatioPct?: number;
+  readonly safetyScore?: number;
   readonly roadBreakdown?: RoadBreakdown;
 }
 

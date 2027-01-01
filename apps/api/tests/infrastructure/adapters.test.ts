@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Coordinate } from '../../src/domain/shared/coordinate.js';
+import { ExternalServiceError } from '../../src/domain/shared/errors.js';
 import { EncodedPolyline } from '../../src/domain/shared/polyline.js';
+import {
+  decodeTileBinary,
+  encodeTileBinary,
+} from '../../src/infrastructure/cache/redisCacheAdapter.js';
 import { GsiElevationTileAdapter } from '../../src/infrastructure/elevation/gsiElevationTileAdapter.js';
 import { ValhallaRoutingAdapter } from '../../src/infrastructure/routing/valhallaRoutingAdapter.js';
 import { GooglePlacesNewAdapter } from '../../src/infrastructure/spots/googlePlacesNewAdapter.js';
@@ -70,9 +75,27 @@ describe('Infrastructure Adapters', () => {
 
     expect(tile).not.toBeNull();
     expect(tile!.source).toBe('gsi_dem10b');
+    expect(tile!.isTransientFallback).toBeUndefined();
     expect(tile!.values[0]).toBe(12.5);
     expect(tile!.values[1]).toBeNull();
     expect(tile!.values[2]).toBe(14.0);
+
+    // Transient 503 on DEM5A -> DEM10B fallback is flagged as isTransientFallback
+    const transientFetch = vi.fn(async (url: unknown) => {
+      if (String(url).includes('/xyz/dem5a/')) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return new Response(csvRow, { status: 200 });
+    });
+    const transientAdapter = new GsiElevationTileAdapter(
+      'https://gsi.example.test',
+      3000,
+      transientFetch as unknown as typeof fetch,
+    );
+    const transientTile = await transientAdapter.fetchTile(15, 28840, 12980);
+    expect(transientTile).not.toBeNull();
+    expect(transientTile!.source).toBe('gsi_dem10b');
+    expect(transientTile!.isTransientFallback).toBe(true);
   });
 
   it('GooglePlacesNewAdapter calls places:searchText with searchAlongRouteParameters', async () => {
@@ -122,5 +145,81 @@ describe('Infrastructure Adapters', () => {
     expect(spots).toHaveLength(1);
     expect(spots[0]!.name).toBe('Test Cycling Cafe');
     expect(spots[0]!.openNow).toBe(true);
+  });
+
+  it('GooglePlacesNewAdapter throws ExternalServiceError when all category requests fail', async () => {
+    const poly5 = EncodedPolyline.encode([start, end], 5);
+    const failingFetch = vi.fn(
+      async () => new Response('Quota exceeded', { status: 429 }),
+    );
+    const adapter = new GooglePlacesNewAdapter(
+      'test-key',
+      3000,
+      failingFetch as unknown as typeof fetch,
+    );
+
+    await expect(
+      adapter.searchAlongRoute({
+        polyline5: poly5,
+        categories: ['cafe', 'restaurant'],
+        maxResults: 5,
+      }),
+    ).rejects.toThrow(ExternalServiceError);
+
+    // Partial failure (one category returns empty, another fails with 429) also throws
+    // so an incomplete empty list is never cached.
+    let partialCall = 0;
+    const partialFailFetch = vi.fn(async () => {
+      partialCall++;
+      if (partialCall === 1) {
+        return new Response(JSON.stringify({ places: [] }), { status: 200 });
+      }
+      return new Response('Quota exceeded', { status: 429 });
+    });
+    const partialAdapter = new GooglePlacesNewAdapter(
+      'test-key',
+      3000,
+      partialFailFetch as unknown as typeof fetch,
+    );
+    await expect(
+      partialAdapter.searchAlongRoute({
+        polyline5: poly5,
+        categories: ['cafe', 'restaurant'],
+        maxResults: 5,
+      }),
+    ).rejects.toThrow(ExternalServiceError);
+  });
+
+  it('Redis tile binary codec compresses elevation tiles compactly and round-trips values and nulls', () => {
+    const values: Array<number | null> = Array.from(
+      { length: 256 * 256 },
+      (_, idx) =>
+        idx % 100 === 0 ? null : Number(((idx % 256) * 0.5).toFixed(2)),
+    );
+    const tile = { source: 'gsi_dem5a' as const, values };
+
+    const encoded = encodeTileBinary(tile);
+    const jsonSize = Buffer.byteLength(JSON.stringify(tile));
+    // Binary deflate should be dramatically smaller than raw JSON
+    expect(encoded.byteLength).toBeLessThan(jsonSize / 5);
+
+    const decoded = decodeTileBinary(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded).not.toBeUndefined();
+    expect(decoded!.source).toBe('gsi_dem5a');
+    expect(decoded!.values[0]).toBeNull();
+    expect(decoded!.values[1]).toBeCloseTo(0.5, 2);
+    expect(decoded!.values[255]).toBeCloseTo(127.5, 2);
+
+    // Unaligned byteOffset slice decodes cleanly without RangeError
+    const unaligned = Buffer.concat([Buffer.from([0xaa]), encoded]).subarray(1);
+    const decodedUnaligned = decodeTileBinary(unaligned);
+    expect(decodedUnaligned).not.toBeNull();
+    expect(decodedUnaligned!.values[1]).toBeCloseTo(0.5, 2);
+
+    // Negative cache marker round-trip
+    const missingBuf = encodeTileBinary(null);
+    expect(missingBuf.byteLength).toBe(1);
+    expect(decodeTileBinary(missingBuf)).toBeNull();
   });
 });

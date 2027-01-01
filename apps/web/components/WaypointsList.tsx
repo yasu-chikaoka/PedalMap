@@ -16,15 +16,10 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Trash2, Plus } from 'lucide-react';
-import { PlaceAutocomplete } from './PlaceAutocomplete';
-
-interface Waypoint {
-  id: string;
-  name: string;
-  location: { lat: number; lng: number };
-}
-
 import { Dispatch, SetStateAction } from 'react';
+import { APP_CONFIG } from '@/config/constants';
+import type { Waypoint } from '@/types';
+import { PlaceAutocomplete } from './PlaceAutocomplete';
 
 interface WaypointsListProps {
   waypoints: Waypoint[];
@@ -115,8 +110,10 @@ const SortableItem = ({
         )}
       </div>
       <button
+        type="button"
         onClick={() => onRemove(id)}
         className="text-red-400 hover:text-red-600 p-1"
+        aria-label="経由地を削除"
       >
         <Trash2 size={18} />
       </button>
@@ -148,11 +145,15 @@ export const WaypointsList = ({
     }
   };
 
+  const atLimit = waypoints.length >= APP_CONFIG.ROUTES.MAX_WAYPOINTS;
+
   const addWaypoint = () => {
+    if (atLimit) return;
     const newWaypoint: Waypoint = {
       id: crypto.randomUUID(),
       name: '',
-      location: { lat: 0, lng: 0 }, // 初期値
+      location: { ...APP_CONFIG.DEFAULT_MAP_CENTER },
+      isConfirmed: false,
     };
     setWaypoints([...waypoints, newWaypoint]);
   };
@@ -177,6 +178,7 @@ export const WaypointsList = ({
               lat: place.geometry!.location!.lat(),
               lng: place.geometry!.location!.lng(),
             },
+            isConfirmed: true,
           };
         }
         return wp;
@@ -190,7 +192,11 @@ export const WaypointsList = ({
         if (wp.id === id) {
           return {
             ...wp,
-            location: { lat, lng },
+            location: {
+              lat: Number.isFinite(lat) ? lat : wp.location.lat,
+              lng: Number.isFinite(lng) ? lng : wp.location.lng,
+            },
+            isConfirmed: true,
           };
         }
         return wp;
@@ -201,10 +207,14 @@ export const WaypointsList = ({
   return (
     <div className="space-y-2">
       <div className="flex justify-between items-center mb-2">
-        <label className="text-sm text-gray-600">経由地</label>
+        <label className="text-sm text-gray-600">
+          経由地 ({waypoints.length}/{APP_CONFIG.ROUTES.MAX_WAYPOINTS})
+        </label>
         <button
+          type="button"
           onClick={addWaypoint}
-          className="text-blue-600 text-xs flex items-center gap-1 hover:underline"
+          disabled={atLimit}
+          className="text-blue-600 text-xs flex items-center gap-1 hover:underline disabled:text-gray-400 disabled:no-underline"
         >
           <Plus size={14} /> 追加
         </button>

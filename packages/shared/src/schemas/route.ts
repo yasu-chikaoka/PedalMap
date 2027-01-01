@@ -50,6 +50,7 @@ export const RouteSummaryDtoSchema = z.object({
   min_elevation_m: z.number().finite(),
   elevation_source: ElevationSourceSchema,
   cycleway_ratio_pct: z.number().min(0).max(100).optional(),
+  safety_score: z.number().int().min(0).max(100).optional(),
   road_breakdown: RoadBreakdownDtoSchema.optional(),
 });
 

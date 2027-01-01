@@ -126,5 +126,107 @@ describe('useRoute hook (progressive loading & cancellation)', () => {
     expect(result.current.routeData?.summary.elevation_source).toBe('valhalla');
     expect(result.current.elevationLoading).toBe(false);
     expect(result.current.spotsLoading).toBe(false);
+    expect(result.current.elevationError).toBeTruthy();
+    expect(result.current.spotsError).toBeTruthy();
+  });
+
+  it('filters unconfirmed waypoints, snapshots cycleway target, and switches to alternative routes', async () => {
+    const generateRouteMock = jest.fn().mockResolvedValue({
+      route_id: 'rt_3',
+      summary: {
+        total_distance_m: 30000,
+        estimated_moving_time_s: 4200,
+        total_elevation_gain_m: 200,
+        total_elevation_loss_m: 200,
+        max_elevation_m: 150,
+        min_elevation_m: 10,
+        elevation_source: 'valhalla',
+        safety_score: 88,
+      },
+      geometry: '_p~iF~ps|U_ulLnnqC',
+      elevation_profile: [],
+      alternatives: [
+        {
+          summary: {
+            total_distance_m: 32500,
+            estimated_moving_time_s: 4600,
+            total_elevation_gain_m: 140,
+            total_elevation_loss_m: 140,
+            max_elevation_m: 100,
+            min_elevation_m: 10,
+            elevation_source: 'valhalla',
+          },
+          geometry: '_p~iF~ps|U_mqNvxq`@',
+        },
+      ],
+    });
+    const mockClient: IRouteApiClient = {
+      generateRoute: generateRouteMock,
+      fetchElevationProfile: jest.fn().mockResolvedValue({
+        source: 'gsi_dem5a',
+        summary: {
+          total_elevation_gain_m: 145,
+          total_elevation_loss_m: 145,
+          max_elevation_m: 102,
+          min_elevation_m: 10,
+        },
+        profile: [],
+      }),
+      fetchSpotsAlongRoute: jest.fn().mockResolvedValue({
+        provider: 'mock',
+        stops: [],
+      }),
+    };
+
+    const { result, rerender } = renderHook(
+      (props) => useRoute({ ...props, apiClient: mockClient }),
+      {
+        initialProps: {
+          ...baseProps,
+          waypoints: [
+            {
+              id: 'wp_unconfirmed',
+              name: '',
+              location: { lat: 35.17, lng: 136.88 },
+              isConfirmed: false,
+            },
+            {
+              id: 'wp_confirmed',
+              name: '栄駅',
+              location: { lat: 35.17, lng: 136.908 },
+              isConfirmed: true,
+            },
+          ],
+        },
+      },
+    );
+
+    const initialGenerateFn = result.current.generateRoute;
+
+    await act(async () => {
+      await result.current.generateRoute();
+    });
+
+    // Unconfirmed placeholder waypoint was excluded
+    expect(generateRouteMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        waypoints: [{ lat: 35.17, lon: 136.908 }],
+      }),
+      expect.anything(),
+    );
+    expect(result.current.routeData?.requestedTargetCyclewayRatio).toBe(50);
+    expect(result.current.routeData?.alternatives).toHaveLength(1);
+
+    // Changing slider does not change generateRoute identity or stored snapshot
+    rerender({ ...baseProps, targetCyclewayRatio: 90, waypoints: [] });
+    expect(result.current.generateRoute).toBe(initialGenerateFn);
+    expect(result.current.routeData?.requestedTargetCyclewayRatio).toBe(50);
+
+    // Selecting alternative swaps active geometry and re-enriches
+    await act(async () => {
+      await result.current.selectAlternative(0);
+    });
+    expect(result.current.routeData?.geometry).toBe('_p~iF~ps|U_mqNvxq`@');
+    expect(result.current.routeData?.summary.total_distance_m).toBe(32500);
   });
 });

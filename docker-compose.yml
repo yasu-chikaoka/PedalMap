@@ -18,6 +18,16 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'curl -fsS http://localhost:8002/status >/dev/null 2>&1 || python3 -c "import urllib.request; urllib.request.urlopen(\"http://localhost:8002/status\", timeout=3)" || exit 1',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
 
   redis:
@@ -58,6 +68,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      valhalla:
+        condition: service_started
     restart: unless-stopped
 
   web:

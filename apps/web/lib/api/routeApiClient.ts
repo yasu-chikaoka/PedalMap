@@ -24,7 +24,10 @@ export interface IRouteApiClient {
 }
 
 export class HttpRouteApiClient implements IRouteApiClient {
-  constructor(private readonly baseUrl = APP_CONFIG.API.BASE_URL) {}
+  constructor(
+    private readonly baseUrl = APP_CONFIG.API.BASE_URL,
+    private readonly timeoutMs = APP_CONFIG.API.TIMEOUT_MS,
+  ) {}
 
   async generateRoute(
     payload: GenerateRouteRequest,
@@ -62,29 +65,58 @@ export class HttpRouteApiClient implements IRouteApiClient {
   private async postJson<TResponse>(
     endpoint: string,
     payload: unknown,
-    signal?: AbortSignal,
+    externalSignal?: AbortSignal,
   ): Promise<TResponse> {
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
 
-    if (!response.ok) {
-      let message = `HTTP ${response.status}`;
-      try {
-        const errBody = await response.json();
-        if (errBody?.error?.message) {
-          message = errBody.error.message;
-        }
-      } catch {
-        // Fallback to status text
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, {
+          once: true,
+        });
       }
-      throw new Error(message);
     }
 
-    return (await response.json()) as TResponse;
+    const timerId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+
+    try {
+      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        let message = `HTTP ${response.status}`;
+        try {
+          const errBody = await response.json();
+          if (errBody?.error?.message) {
+            message = errBody.error.message;
+          }
+        } catch {
+          // Fallback to status text
+        }
+        throw new Error(message);
+      }
+
+      return (await response.json()) as TResponse;
+    } catch (err) {
+      if (timedOut) {
+        throw new Error('リクエストがタイムアウトしました');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timerId);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 

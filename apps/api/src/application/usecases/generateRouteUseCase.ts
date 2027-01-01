@@ -20,6 +20,7 @@ import {
 import { Coordinate } from '../../domain/shared/coordinate.js';
 import { Distance } from '../../domain/shared/distance.js';
 import { RouteNotFoundError } from '../../domain/shared/errors.js';
+import { simplifyCoordinates } from '../../domain/shared/polyline.js';
 
 export interface GenerateRouteCommand {
   readonly start: Coordinate;
@@ -33,19 +34,26 @@ interface EvaluatedRoute {
   readonly profile: ElevationProfile;
   readonly cost: number;
   readonly path: readonly Coordinate[];
+  readonly detailedPath: readonly Coordinate[];
   readonly roadQuality: RoadQualityMetrics | null;
+  readonly safetyScore?: number | undefined;
 }
 
 export class GenerateRouteUseCase {
+  private readonly costCalculator: RouteCostCalculator;
+
   constructor(
     private readonly routingEngine: IRoutingEnginePort,
     private readonly probeStrategy = new DetourProbeStrategy(),
     private readonly candidateSelector = new ElevationGuidedCandidateSelector(),
-    private readonly costCalculator = new RouteCostCalculator(),
+    costCalculator?: RouteCostCalculator,
     private readonly pathResampler = new PathResampler(),
     private readonly noiseFilter = new ElevationNoiseFilter(),
     private readonly safetyPolicy = new RouteSafetyPolicy(),
-  ) {}
+  ) {
+    this.costCalculator =
+      costCalculator ?? new RouteCostCalculator(this.safetyPolicy);
+  }
 
   async execute(
     command: GenerateRouteCommand,
@@ -62,6 +70,7 @@ export class GenerateRouteUseCase {
 
     const evaluatedPool: EvaluatedRoute[] = [];
     let baselineRequiresSaferAlternative = false;
+    let baselineDistanceMeters: number | undefined;
 
     if (!isDegenerateLoop) {
       const baselineRawRoutes = await this.routingEngine.computeRoute(
@@ -81,6 +90,8 @@ export class GenerateRouteUseCase {
       const evaluatedBaselines = await this.evaluateRoutesInParallel(
         baselineRawRoutes,
         command.preferences,
+        undefined,
+        baselineRawRoutes.length,
         signal,
       );
       evaluatedPool.push(...evaluatedBaselines);
@@ -89,12 +100,13 @@ export class GenerateRouteUseCase {
       if (evaluatedPool.length > 0) {
         evaluatedPool.sort((a, b) => a.cost - b.cost);
         const bestBaseline = evaluatedPool[0]!;
+        baselineDistanceMeters = bestBaseline.raw.distanceMeters;
         const bestCyclewayRatioPct = bestBaseline.roadQuality
           ? Math.round(bestBaseline.roadQuality.bikeFriendlyRatio * 100)
           : undefined;
         const baselineSafety = this.safetyPolicy.evaluate(
           bestBaseline.roadQuality,
-          bestBaseline.path,
+          bestBaseline.detailedPath,
           bestBaseline.raw.distanceMeters,
           command.preferences.bikeType,
         );
@@ -144,7 +156,7 @@ export class GenerateRouteUseCase {
       6,
     );
 
-    // 3. Parallel candidate routing & evaluation
+    // 3. Parallel candidate routing & two-stage evaluation
     // When a specific cycleway ratio is targeted, vary the effective target slightly
     // around feedback-adjusted values so the candidate pool spans the desired ratio.
     const baselineActualPct = evaluatedPool[0]?.roadQuality
@@ -230,16 +242,37 @@ export class GenerateRouteUseCase {
 
     const routeResults = await Promise.allSettled(candidateTasks);
 
+    // Deduplicate identical candidate routes before querying heights/attributes
+    const routeIdentity = (raw: RawRouteResult) =>
+      `${raw.polyline.value}:${raw.distanceMeters}`;
+    const seenRawGeometries = new Set<string>(
+      evaluatedPool.map((item) => routeIdentity(item.raw)),
+    );
     const candidateRawRoutes: RawRouteResult[] = [];
     for (const settled of routeResults) {
       if (settled.status === 'fulfilled' && settled.value.length > 0) {
-        candidateRawRoutes.push(...settled.value);
+        for (const raw of settled.value) {
+          const key = routeIdentity(raw);
+          if (!seenRawGeometries.has(key)) {
+            seenRawGeometries.add(key);
+            candidateRawRoutes.push(raw);
+          }
+        }
       }
     }
 
+    // Bound /trace_attributes calls to at most 6 candidates (4 by default; up to 6
+    // when cycleway ratio targeting or safety fallback is active).
+    const maxRoadQualityChecks =
+      command.preferences.hasCyclewayRatioTarget ||
+      baselineRequiresSaferAlternative
+        ? Math.min(6, candidateRawRoutes.length)
+        : 4;
     const evaluatedCandidates = await this.evaluateRoutesInParallel(
       candidateRawRoutes,
       command.preferences,
+      baselineDistanceMeters,
+      maxRoadQualityChecks,
       signal,
     );
     evaluatedPool.push(...evaluatedCandidates);
@@ -248,34 +281,46 @@ export class GenerateRouteUseCase {
       throw new RouteNotFoundError();
     }
 
-    evaluatedPool.sort((a, b) => a.cost - b.cost);
+    // Always rank road-quality-evaluated candidates ahead of unevaluated fallback
+    // candidates so unpenalized prelimCost can never outrank safety-evaluated routes.
+    evaluatedPool.sort((a, b) => {
+      const aEvaluated = a.roadQuality !== null ? 0 : 1;
+      const bEvaluated = b.roadQuality !== null ? 0 : 1;
+      if (aEvaluated !== bEvaluated) {
+        return aEvaluated - bEvaluated;
+      }
+      return a.cost - b.cost;
+    });
     return this.toRoutePlan(evaluatedPool);
   }
 
   private async evaluateRoutesInParallel(
     rawRoutes: readonly RawRouteResult[],
     preferences: RoutePreferences,
+    baselineDistanceMeters: number | undefined,
+    maxRoadQualityChecks: number,
     signal?: AbortSignal,
   ): Promise<EvaluatedRoute[]> {
-    const settled = await Promise.allSettled(
-      rawRoutes.map(async (raw): Promise<EvaluatedRoute> => {
+    if (rawRoutes.length === 0) {
+      return [];
+    }
+
+    // Stage A: Parallel elevation sampling & preliminary cost (no /trace_attributes yet)
+    const stageASettled = await Promise.allSettled(
+      rawRoutes.map(async (raw) => {
         const decoded = raw.polyline.decode();
+        // Simplify micro-vertices (15m tolerance) so turn/blind-curve counts capture real
+        // street corners without inflating on densely-mapped smooth curves.
+        const detailedPath = simplifyCoordinates(decoded, 15);
         const resampled = this.pathResampler.resample(decoded, 100, 200);
         const coords = resampled.map((r) => r.coordinate);
         const distances = resampled.map((r) => r.distanceFromStartM);
 
-        const [rawHeights, roadQuality] = await Promise.all([
-          this.routingEngine
-            .sampleHeights(coords, signal)
-            .catch(() => coords.map(() => 0)),
-          this.routingEngine.analyzeRoadQuality
-            ? this.routingEngine
-                .analyzeRoadQuality(raw.polyline, signal)
-                .catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        const rawHeights = await this.routingEngine
+          .sampleHeights(coords, signal)
+          .catch(() => coords.map(() => null));
 
-        const cleanHeights = this.fillMissingHeights(rawHeights);
+        const cleanHeights = this.fillMissingHeights(rawHeights, distances);
         const profile = ElevationProfile.fromRawSamples(
           'valhalla',
           distances,
@@ -288,38 +333,174 @@ export class GenerateRouteUseCase {
           0,
         );
 
-        const cost = this.costCalculator.calculate(
+        const prelimCost = this.costCalculator.calculate(
           {
             distanceMeters: raw.distanceMeters,
             elevationGainMeters: profile.summary.totalElevationGainM,
             maxGradePct,
             path: coords,
+            detailedPath,
+            baselineDistanceMeters,
+            roadQuality: null,
+          },
+          preferences,
+        );
+
+        return {
+          raw,
+          profile,
+          maxGradePct,
+          prelimCost,
+          path: coords,
+          detailedPath,
+        };
+      }),
+    );
+
+    const stageA = stageASettled
+      .filter(
+        (
+          item,
+        ): item is PromiseFulfilledResult<{
+          raw: RawRouteResult;
+          profile: ElevationProfile;
+          maxGradePct: number;
+          prelimCost: number;
+          path: Coordinate[];
+          detailedPath: Coordinate[];
+        }> => item.status === 'fulfilled',
+      )
+      .map((item) => item.value);
+
+    if (stageA.length === 0) {
+      return [];
+    }
+
+    stageA.sort((a, b) => a.prelimCost - b.prelimCost);
+    const analyzeFn = this.routingEngine.analyzeRoadQuality;
+
+    if (!analyzeFn || maxRoadQualityChecks <= 0) {
+      return stageA.map((item) => ({
+        raw: item.raw,
+        profile: item.profile,
+        cost: item.prelimCost,
+        path: item.path,
+        detailedPath: item.detailedPath,
+        roadQuality: null,
+      }));
+    }
+
+    // Stage B: Run /trace_attributes on the shortlisted candidates while keeping
+    // remaining Stage A candidates available as fallback alternatives.
+    const shortlisted = stageA.slice(0, maxRoadQualityChecks);
+    const remaining = stageA.slice(maxRoadQualityChecks);
+    const enriched = await Promise.all(
+      shortlisted.map(async (item): Promise<EvaluatedRoute> => {
+        const roadQuality = await analyzeFn
+          .call(this.routingEngine, item.raw.polyline, signal)
+          .catch(() => null);
+
+        const cost = this.costCalculator.calculate(
+          {
+            distanceMeters: item.raw.distanceMeters,
+            elevationGainMeters: item.profile.summary.totalElevationGainM,
+            maxGradePct: item.maxGradePct,
+            path: item.path,
+            detailedPath: item.detailedPath,
+            baselineDistanceMeters,
             roadQuality,
           },
           preferences,
         );
 
-        return { raw, profile, cost, path: coords, roadQuality };
+        const safetyScore = roadQuality
+          ? this.safetyPolicy.evaluate(
+              roadQuality,
+              item.detailedPath,
+              item.raw.distanceMeters,
+              preferences.bikeType,
+            ).safetyScore
+          : undefined;
+
+        return {
+          raw: item.raw,
+          profile: item.profile,
+          cost,
+          path: item.path,
+          detailedPath: item.detailedPath,
+          roadQuality,
+          safetyScore,
+        };
       }),
     );
 
-    return settled
-      .filter(
-        (item): item is PromiseFulfilledResult<EvaluatedRoute> =>
-          item.status === 'fulfilled',
-      )
-      .map((item) => item.value);
+    const restEvaluated: EvaluatedRoute[] = remaining.map((item) => ({
+      raw: item.raw,
+      profile: item.profile,
+      cost: item.prelimCost,
+      path: item.path,
+      detailedPath: item.detailedPath,
+      roadQuality: null,
+    }));
+
+    return [...enriched, ...restEvaluated];
   }
 
-  private fillMissingHeights(heights: readonly (number | null)[]): number[] {
-    let lastValid = heights.find((h): h is number => h !== null) ?? 0;
-    return heights.map((h) => {
-      if (h !== null && Number.isFinite(h)) {
-        lastValid = h;
-        return h;
+  /**
+   * Distance-weighted linear interpolation for missing height samples.
+   */
+  private fillMissingHeights(
+    heights: readonly (number | null)[],
+    distances: readonly number[],
+  ): number[] {
+    const n = heights.length;
+    const output = new Array<number>(n).fill(0);
+    const validIndices: number[] = [];
+
+    for (let i = 0; i < n; i++) {
+      const h = heights[i];
+      if (h !== null && h !== undefined && Number.isFinite(h)) {
+        output[i] = h;
+        validIndices.push(i);
       }
-      return lastValid;
-    });
+    }
+
+    if (validIndices.length === 0) {
+      return output;
+    }
+
+    const firstIdx = validIndices[0]!;
+    for (let i = 0; i < firstIdx; i++) {
+      output[i] = output[firstIdx]!;
+    }
+
+    for (let k = 0; k < validIndices.length - 1; k++) {
+      const leftIdx = validIndices[k]!;
+      const rightIdx = validIndices[k + 1]!;
+      if (rightIdx - leftIdx <= 1) continue;
+
+      const leftVal = output[leftIdx]!;
+      const rightVal = output[rightIdx]!;
+      const leftDist = distances[leftIdx] ?? leftIdx;
+      const rightDist = distances[rightIdx] ?? rightIdx;
+      const span = rightDist - leftDist;
+
+      for (let i = leftIdx + 1; i < rightIdx; i++) {
+        const curDist = distances[i] ?? i;
+        const ratio =
+          span > 0
+            ? (curDist - leftDist) / span
+            : (i - leftIdx) / (rightIdx - leftIdx);
+        output[i] = leftVal + (rightVal - leftVal) * ratio;
+      }
+    }
+
+    const lastIdx = validIndices[validIndices.length - 1]!;
+    for (let i = lastIdx + 1; i < n; i++) {
+      output[i] = output[lastIdx]!;
+    }
+
+    return output;
   }
 
   private toRoutePlan(sortedPool: readonly EvaluatedRoute[]): RoutePlan {
@@ -363,6 +544,9 @@ export class GenerateRouteUseCase {
       ...(rq
         ? {
             cyclewayRatioPct: Math.round(rq.bikeFriendlyRatio * 100),
+            ...(evaluated.safetyScore !== undefined
+              ? { safetyScore: evaluated.safetyScore }
+              : {}),
             roadBreakdown: {
               dedicatedCyclewayPct: Math.round(rq.cyclewayRatio * 100),
               quietRoadPct: Math.round(

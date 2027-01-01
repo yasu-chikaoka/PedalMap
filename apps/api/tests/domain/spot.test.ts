@@ -79,4 +79,29 @@ describe('Spot Discovery Domain Layer', () => {
       selected[2]!.distanceFromStartM,
     );
   });
+
+  it('projects spots onto route line segments rather than vertices only', () => {
+    // Straight 4km route with only 2 vertices (0km and 4km)
+    const sparseRoute = [start, start.offsetByKm(4.0, 0)];
+    const midSegmentSpot: SpotCandidate = {
+      id: 'mid_seg_cafe',
+      name: 'Mid-segment Cafe',
+      category: 'cafe',
+      rating: 4.7,
+      userRatingCount: 120,
+      // 2km along the segment, 120m north of the road (~2km away from both vertices!)
+      location: start.offsetByKm(2.0, 0.12),
+      openNow: true,
+    };
+
+    const selected = policy.selectBestSpots(sparseRoute, [midSegmentSpot], {
+      maxResults: 5,
+      maxDetourMeters: 500,
+    });
+
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.detourDistanceM).toBeLessThan(200);
+    expect(selected[0]!.distanceFromStartM).toBeGreaterThan(1800);
+    expect(selected[0]!.distanceFromStartM).toBeLessThan(2200);
+  });
 });

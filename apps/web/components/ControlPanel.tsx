@@ -16,6 +16,7 @@ import { WaypointsList } from '@/components/WaypointsList';
 import {
   APP_CONFIG,
   BIKE_TYPE_OPTIONS,
+  hasValidGoogleMapsApiKey,
   HILL_MODE_OPTIONS,
   ROAD_PREFERENCE_OPTIONS,
   SPOT_CATEGORY_OPTIONS,
@@ -63,8 +64,11 @@ interface ControlPanelProps {
   elevationLoading: boolean;
   spotsLoading: boolean;
   error: string | null;
+  elevationError: string | null;
+  spotsError: string | null;
   routeData: RouteViewModel | null;
   onGenerate: () => void;
+  onSelectAlternative: (index: number) => void;
   onCancel: () => void;
   onClear: () => void;
   onGetCurrentLocation: () => void;
@@ -102,16 +106,17 @@ export const ControlPanel = ({
   elevationLoading,
   spotsLoading,
   error,
+  elevationError,
+  spotsError,
   routeData,
   onGenerate,
+  onSelectAlternative,
   onCancel,
   onClear,
   onGetCurrentLocation,
   onSpotClick,
 }: ControlPanelProps) => {
-  const hasApiKey =
-    APP_CONFIG.GOOGLE_MAPS.API_KEY &&
-    APP_CONFIG.GOOGLE_MAPS.API_KEY !== 'YOUR_API_KEY_HERE';
+  const hasApiKey = hasValidGoogleMapsApiKey(APP_CONFIG.GOOGLE_MAPS.API_KEY);
 
   const handleStartPlaceSelect = useCallback(
     (place: google.maps.places.PlaceResult, inputValue: string) => {
@@ -500,10 +505,12 @@ export const ControlPanel = ({
         {routeData && (
           <RouteStats
             routeData={routeData}
-            targetCyclewayRatio={targetCyclewayRatio}
             elevationLoading={elevationLoading}
             spotsLoading={spotsLoading}
+            elevationError={elevationError}
+            spotsError={spotsError}
             onSpotClick={onSpotClick}
+            onSelectAlternative={onSelectAlternative}
           />
         )}
       </div>

@@ -13,16 +13,19 @@ interface CacheEntry<T> {
 export class InMemoryCacheAdapter
   implements IElevationCachePort, ISpotCachePort
 {
-  private readonly tiles = new Map<string, CacheEntry<ElevationTileData>>();
+  private readonly tiles = new Map<
+    string,
+    CacheEntry<ElevationTileData | null>
+  >();
   private readonly spots = new Map<string, CacheEntry<Spot[]>>();
 
   constructor(private readonly maxEntries = 500) {}
 
   async getManyTiles(
     keys: readonly string[],
-  ): Promise<Map<string, ElevationTileData>> {
+  ): Promise<Map<string, ElevationTileData | null>> {
     const now = Date.now();
-    const result = new Map<string, ElevationTileData>();
+    const result = new Map<string, ElevationTileData | null>();
 
     for (const key of keys) {
       const entry = this.tiles.get(key);
@@ -37,7 +40,7 @@ export class InMemoryCacheAdapter
 
   async setTile(
     key: string,
-    tile: ElevationTileData,
+    tile: ElevationTileData | null,
     ttlSeconds: number,
   ): Promise<void> {
     this.evictIfNeeded(this.tiles);

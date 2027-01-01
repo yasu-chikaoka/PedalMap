@@ -1,4 +1,5 @@
 import { Coordinate } from '../shared/coordinate.js';
+import { countSharpTurnsPerKm } from '../shared/geometry.js';
 import { RoutePreferences } from './routePreferences.js';
 import { RouteSafetyPolicy } from './routeSafetyPolicy.js';
 import { RoadQualityMetrics } from './routingEnginePort.js';
@@ -7,12 +8,18 @@ export interface RouteEvaluationMetrics {
   readonly distanceMeters: number;
   readonly elevationGainMeters: number;
   readonly maxGradePct?: number;
+  /** Resampled path used for backtrack estimation */
   readonly path: readonly Coordinate[];
+  /** Optional finer-resolution decoded path used for accurate sharp-turn / blind-curve counts */
+  readonly detailedPath?: readonly Coordinate[];
+  /** Baseline distance when no explicit targetDistanceKm is set, to guard against runaway detours */
+  readonly baselineDistanceMeters?: number | undefined;
   readonly roadQuality?: RoadQualityMetrics | null;
 }
 
 export class RouteCostCalculator {
   private static readonly WEIGHT_DISTANCE = 1.0;
+  private static readonly WEIGHT_UNREQUESTED_DETOUR = 1.2;
   private static readonly WEIGHT_ELEVATION = 2.0;
   private static readonly WEIGHT_FLAT_CLIMB_PENALTY = 1.6;
   private static readonly WEIGHT_FLAT_STEEP_GRADE = 0.08;
@@ -39,6 +46,20 @@ export class RouteCostCalculator {
         Math.abs(actualKm - preferences.targetDistanceKm) /
         Math.max(preferences.targetDistanceKm, 1);
       cost += RouteCostCalculator.WEIGHT_DISTANCE * distanceErrorRatio;
+    } else if (
+      !preferences.isLoop &&
+      metrics.baselineDistanceMeters !== undefined &&
+      metrics.baselineDistanceMeters > 0
+    ) {
+      // Prevent runaway detours (e.g. turning a 2km flat commute into a 15km detour)
+      const ratio = metrics.distanceMeters / metrics.baselineDistanceMeters;
+      const allowedDetourRatio =
+        preferences.hillPreference === 'hilly' ? 2.0 : 1.5;
+      if (ratio > allowedDetourRatio) {
+        cost +=
+          RouteCostCalculator.WEIGHT_UNREQUESTED_DETOUR *
+          (ratio - allowedDetourRatio);
+      }
     }
 
     if (preferences.hasElevationTarget) {
@@ -66,10 +87,12 @@ export class RouteCostCalculator {
     const backtrackRatio = this.estimateBacktrackRatio(metrics.path);
     cost += RouteCostCalculator.WEIGHT_BACKTRACK * backtrackRatio;
 
+    const turnPath = metrics.detailedPath ?? metrics.path;
     // Penalize zig-zag residential backstreets with excessive sharp turns per km
-    const turnsPerKm = this.estimateSharpTurnsPerKm(
-      metrics.path,
+    const turnsPerKm = countSharpTurnsPerKm(
+      turnPath,
       metrics.distanceMeters,
+      55,
     );
     if (turnsPerKm > RouteCostCalculator.COMFORTABLE_TURNS_PER_KM) {
       cost +=
@@ -110,7 +133,7 @@ export class RouteCostCalculator {
       // tunnels, and low-visibility alleys/blind corners) without breaking user preferences.
       const safety = this.safetyPolicy.evaluate(
         metrics.roadQuality,
-        metrics.path,
+        turnPath,
         metrics.distanceMeters,
         preferences.bikeType,
       );
@@ -119,38 +142,6 @@ export class RouteCostCalculator {
     }
 
     return cost;
-  }
-
-  private estimateSharpTurnsPerKm(
-    path: readonly Coordinate[],
-    distanceMeters: number,
-  ): number {
-    if (path.length < 3 || distanceMeters < 500) {
-      return 0;
-    }
-    let sharpTurns = 0;
-    for (let i = 1; i < path.length - 1; i++) {
-      const a = path[i - 1]!;
-      const b = path[i]!;
-      const c = path[i + 1]!;
-      const v1x = b.lon - a.lon;
-      const v1y = b.lat - a.lat;
-      const v2x = c.lon - b.lon;
-      const v2y = c.lat - b.lat;
-      const m1 = Math.hypot(v1x, v1y);
-      const m2 = Math.hypot(v2x, v2y);
-      if (m1 > 1e-5 && m2 > 1e-5) {
-        const cos = Math.max(
-          -1,
-          Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)),
-        );
-        const angleDeg = (Math.acos(cos) * 180) / Math.PI;
-        if (angleDeg >= 55) {
-          sharpTurns++;
-        }
-      }
-    }
-    return sharpTurns / Math.max(1, distanceMeters / 1000);
   }
 
   /**

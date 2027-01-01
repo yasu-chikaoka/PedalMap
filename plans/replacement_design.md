@@ -1,6 +1,7 @@
 # PedalMap フルリプレイス設計書（TypeScript モノレポ × Valhalla × 国土地理院ハイブリッド）
 
 - **作成日**: 2026-12-04
+- **最終更新**: 2027-01-01（DDD 4層構成・安全性スコア・バイナリ標高キャッシュ v3・503/413 契約を反映）
 - **対象**: PedalMap バックエンド全面刷新・ルーティング基盤刷新・フロントエンド連携強化
 - **目的**: コンセプトである **「出発地と目的地を指定するだけで、自転車に最適化されたルートを瞬時に計算し、周辺のおすすめスポットと共に提案」** を実用レベルで実現しつつ、処理効率・開発速度・拡張性を抜本的に向上させる。
 
@@ -292,7 +293,13 @@ Valhalla の `use_hills: 1.0` は「坂道ペナルティを無くす」パラ�
 ```
 
 #### 4. `GET /api/v1/health`
-Valhalla・Redis の疎通状態を含むヘルスチェックを返却（コンテナ起動監視・CI 検証用）。
+Valhalla・Redis の疎通状態を含むヘルスチェックを返却（コンテナ起動監視・CI 検証用）。正常時は `200 OK`、Valhalla 不通（`degraded`）時は `503 Service Unavailable` を返す。
+
+> **実装追記（2027-01-01）**:
+> - `apps/api` は `domain/`・`application/`・`infrastructure/`・`presentation/`・`composition/` の DDD 4 層構成を採用。
+> - `POST /api/v1/routes` の `summary` には道路品質に基づく `safety_score`（0〜100）・`cycleway_ratio_pct`・`road_breakdown` を含む。
+> - 標高タイルキャッシュは Redis キー `pedalmap:elev:v3:*` で `Float32Array` + `deflateRaw` バイナリ格納し、Singleflight・404 ネガティブキャッシュ（最大 1h）・DEM5A 一時障害フォールバック短期 TTL（5m）を適用。
+> - 全 `/api/*` にボディサイズ上限（1 MB、`413 PAYLOAD_TOO_LARGE`）、ポリライン長上限（400,000 文字）、`X-Request-Id` を適用。
 
 ---
 

@@ -7,6 +7,8 @@ export interface ProbeCandidate {
   readonly kind: 'loop' | 'one_way_single' | 'one_way_arc';
 }
 
+const MAX_TOTAL_WAYPOINTS = 10;
+
 export class DetourProbeStrategy {
   generateProbes(
     start: Coordinate,
@@ -17,12 +19,22 @@ export class DetourProbeStrategy {
   ): ProbeCandidate[] {
     const straightKm = start.distanceTo(end).kilometers;
     const isLoop = isLoopRequested || straightKm < 0.2;
-    const effectiveTargetKm =
-      targetDistanceKm > 0 ? targetDistanceKm : Math.max(15, straightKm * 1.4);
 
-    // When it's a loop OR target distance is much longer than start->end straight distance,
+    // Avoid inflating short point-to-point trips to 15km when no target distance was requested
+    const effectiveTargetKm =
+      targetDistanceKm > 0
+        ? targetDistanceKm
+        : isLoop
+          ? 15
+          : Math.max(2, straightKm * 1.4);
+
+    // When it's a loop OR an explicit target distance is much longer than start->end straight distance,
     // probe all 360 degrees (12 bearings x 2 radii) so hills in ANY direction are discovered.
-    if (isLoop || effectiveTargetKm > Math.max(4, straightKm * 2.0)) {
+    if (
+      isLoop ||
+      (targetDistanceKm > 0 &&
+        effectiveTargetKm > Math.max(4, straightKm * 2.0))
+    ) {
       const center = Coordinate.create(
         (start.lat + end.lat) / 2,
         (start.lon + end.lon) / 2,
@@ -47,6 +59,14 @@ export class DetourProbeStrategy {
     fixedWaypoints: readonly Coordinate[],
     targetDistanceKm: number,
   ): ProbeCandidate[] {
+    const availableSlots = Math.max(
+      0,
+      MAX_TOTAL_WAYPOINTS - fixedWaypoints.length,
+    );
+    if (availableSlots === 0) {
+      return [];
+    }
+
     const radiusFactors = [0.22, 0.32];
     const bearingsCount = 12;
     const probes: ProbeCandidate[] = [];
@@ -70,10 +90,11 @@ export class DetourProbeStrategy {
           Math.sin(angleRad) * radiusKm,
         );
 
+        const extraWaypoints = availableSlots >= 2 ? [p1, p2] : [anchor];
         probes.push({
           id: `loop_${factor}_${i}`,
           anchorPoint: anchor,
-          waypoints: [...fixedWaypoints, p1, p2],
+          waypoints: [...fixedWaypoints, ...extraWaypoints],
           kind: 'loop',
         });
       }
@@ -88,10 +109,32 @@ export class DetourProbeStrategy {
     fixedWaypoints: readonly Coordinate[],
     targetDistanceKm: number,
   ): ProbeCandidate[] {
-    const segStart = start;
-    const segEnd = fixedWaypoints.length > 0 ? fixedWaypoints[0]! : end;
-    const straightKm = Math.max(0.5, segStart.distanceTo(segEnd).kilometers);
-    const surplusKm = Math.max(2, targetDistanceKm - straightKm);
+    if (fixedWaypoints.length >= MAX_TOTAL_WAYPOINTS) {
+      return [];
+    }
+
+    // Choose the longest leg among [start, ...fixedWaypoints, end] for detour insertion
+    const chain: Coordinate[] = [start, ...fixedWaypoints, end];
+    let longestLegIdx = 0;
+    let longestLegKm = 0;
+    let totalChainKm = 0;
+
+    for (let i = 0; i < chain.length - 1; i++) {
+      const d = chain[i]!.distanceTo(chain[i + 1]!).kilometers;
+      totalChainKm += d;
+      if (d > longestLegKm) {
+        longestLegKm = d;
+        longestLegIdx = i;
+      }
+    }
+
+    const segStart = chain[longestLegIdx]!;
+    const segEnd = chain[longestLegIdx + 1]!;
+    const straightKm = Math.max(0.5, longestLegKm);
+    const surplusKm = Math.max(
+      Math.min(2, straightKm * 0.6),
+      targetDistanceKm - totalChainKm,
+    );
 
     const mid = Coordinate.create(
       (segStart.lat + segEnd.lat) / 2,
@@ -115,7 +158,7 @@ export class DetourProbeStrategy {
     const probes: ProbeCandidate[] = [];
 
     for (const factor of offsetFactors) {
-      const heightKm = Math.max(1, surplusKm * factor);
+      const heightKm = Math.max(0.4, surplusKm * factor);
       for (const side of sides) {
         for (const shift of alongShifts) {
           const eastKm =
@@ -123,10 +166,15 @@ export class DetourProbeStrategy {
           const northKm =
             side * perpNorth * heightKm + shift * fwdNorth * straightKm;
           const via = mid.offsetByKm(eastKm, northKm);
+          const waypoints = [
+            ...fixedWaypoints.slice(0, longestLegIdx),
+            via,
+            ...fixedWaypoints.slice(longestLegIdx),
+          ];
           probes.push({
             id: `oneway_${factor}_${side}_${shift}`,
             anchorPoint: via,
-            waypoints: [via, ...fixedWaypoints],
+            waypoints,
             kind: 'one_way_single',
           });
         }

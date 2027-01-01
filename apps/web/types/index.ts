@@ -1,4 +1,5 @@
 import type {
+  AlternativeRouteDto,
   BikeTypeDto,
   ElevationPointDto,
   ElevationProfileResponse,
@@ -20,6 +21,7 @@ export type SpotCategory = SpotCategoryDto;
 export type ElevationSource = ElevationSourceDto;
 export type ElevationPoint = ElevationPointDto;
 export type RouteSummary = RouteSummaryDto;
+export type AlternativeRoute = AlternativeRouteDto;
 export type Stop = StopDto;
 export type RouteResponse = GenerateRouteResponse;
 export type ElevationProfileData = ElevationProfileResponse;
@@ -29,6 +31,8 @@ export interface Waypoint {
   id: string;
   name: string;
   location: { lat: number; lng: number };
+  /** False when newly added via "+" before user selects a place or edits coordinates */
+  isConfirmed?: boolean;
 }
 
 export interface Location {
@@ -42,6 +46,9 @@ export interface RouteViewModel {
   summary: RouteSummary;
   geometry: string;
   elevationProfile: ElevationPoint[];
+  alternatives: AlternativeRoute[];
+  /** Snapshot of target cycleway ratio at search time */
+  requestedTargetCyclewayRatio: number;
   stops: Stop[];
   spotProvider: 'mock' | 'google' | null;
 }

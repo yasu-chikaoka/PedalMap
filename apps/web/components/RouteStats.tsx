@@ -1,16 +1,25 @@
 'use client';
 
-import { Clock, ExternalLink, Loader2, MapPin, Mountain } from 'lucide-react';
+import {
+  Clock,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  Mountain,
+  ShieldCheck,
+} from 'lucide-react';
 import { ElevationChart } from '@/components/ElevationChart';
 import { UI_TEXT } from '@/config/constants';
 import type { ElevationSource, RouteViewModel, Stop } from '@/types';
 
 interface RouteStatsProps {
   routeData: RouteViewModel;
-  targetCyclewayRatio?: number;
   elevationLoading: boolean;
   spotsLoading: boolean;
+  elevationError?: string | null;
+  spotsError?: string | null;
   onSpotClick: (stop: Stop) => void;
+  onSelectAlternative?: (index: number) => void;
 }
 
 const ELEVATION_SOURCE_LABELS: Record<ElevationSource, string> = {
@@ -28,12 +37,16 @@ const CATEGORY_LABELS: Record<Stop['category'], string> = {
 
 export const RouteStats = ({
   routeData,
-  targetCyclewayRatio = 0,
   elevationLoading,
   spotsLoading,
+  elevationError = null,
+  spotsError = null,
   onSpotClick,
+  onSelectAlternative,
 }: RouteStatsProps) => {
+  const targetCyclewayRatio = routeData.requestedTargetCyclewayRatio;
   const actualCyclewayPct = routeData.summary.cycleway_ratio_pct;
+  const safetyScore = routeData.summary.safety_score;
   const cyclewayTargetMet =
     actualCyclewayPct !== undefined &&
     targetCyclewayRatio > 0 &&
@@ -46,6 +59,20 @@ export const RouteStats = ({
           {UI_TEXT.TITLES.ROUTE_RESULT}
         </h3>
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          {safetyScore !== undefined && (
+            <span
+              className={`text-[11px] px-2 py-0.5 rounded-full border font-medium flex items-center gap-1 ${
+                safetyScore >= 75
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : safetyScore >= 50
+                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    : 'bg-red-50 border-red-300 text-red-800'
+              }`}
+            >
+              <ShieldCheck size={11} />
+              安全性 {safetyScore}
+            </span>
+          )}
           {actualCyclewayPct !== undefined && (
             <span
               className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${
@@ -131,7 +158,40 @@ export const RouteStats = ({
         </div>
       )}
 
-      <ElevationChart profile={routeData.elevationProfile} />
+      {routeData.elevationProfile.length >= 2 ? (
+        <ElevationChart profile={routeData.elevationProfile} />
+      ) : elevationLoading ? (
+        <div className="bg-white rounded border border-green-200 p-3 flex items-center gap-2 text-xs text-gray-600">
+          <Loader2 size={14} className="animate-spin text-blue-600" />
+          {UI_TEXT.MESSAGES.REFINING_ELEVATION}
+        </div>
+      ) : elevationError ? (
+        <div className="bg-amber-50 rounded border border-amber-200 p-2.5 text-xs text-amber-800">
+          {elevationError}
+        </div>
+      ) : null}
+
+      {routeData.alternatives.length > 0 && onSelectAlternative && (
+        <div className="bg-white rounded border border-green-200 p-2.5 space-y-1.5">
+          <div className="text-xs font-semibold text-gray-700">
+            代替ルート候補
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {routeData.alternatives.map((alt, idx) => (
+              <button
+                key={`${idx}_${alt.summary.total_distance_m}`}
+                type="button"
+                onClick={() => onSelectAlternative(idx)}
+                className="text-xs px-2.5 py-1 rounded border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 transition-colors"
+              >
+                候補 {idx + 1}:{' '}
+                {(alt.summary.total_distance_m / 1000).toFixed(1)}km / ↑
+                {alt.summary.total_elevation_gain_m}m
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mt-3 border-t border-green-200 pt-3">
         <div className="flex items-center justify-between mb-2">
@@ -149,6 +209,13 @@ export const RouteStats = ({
           <div className="flex items-center gap-2 text-xs text-gray-600 py-3">
             <Loader2 size={14} className="animate-spin text-blue-600" />
             {UI_TEXT.MESSAGES.LOADING_SPOTS}
+          </div>
+        ) : spotsError ? (
+          <div
+            role="status"
+            className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs"
+          >
+            {spotsError}
           </div>
         ) : routeData.stops.length > 0 ? (
           <ul className="space-y-2">
